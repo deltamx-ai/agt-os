@@ -1,11 +1,14 @@
-import { dialog } from 'electron';
 import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { approvalLogs, toolPermissions } from '../shared/schema';
+import { getCurrentAgentSessionId } from './agent-runtime';
+import { createApprovalRequest, resolveApprovalRequest } from './workbench-state';
 
 const WORKSPACE_ROOT = process.cwd();
 const sessionApprovals = new Set<string>();
+const pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>();
+let approvalNotifier: ((payload: { sessionId: string | null; requestId: string }) => void) | null = null;
 
 type ApprovalDecision = 'denied' | 'allow_once' | 'allow_session' | 'allow_always';
 
@@ -58,27 +61,19 @@ function getSessionApprovalKey(toolName: string, allowedPath: string) {
 }
 
 async function requestToolApproval(toolName: string, targetPath: string) {
-  const result = await dialog.showMessageBox({
-    type: 'warning',
-    buttons: ['Deny', 'Allow Once', 'Allow for Session', 'Always Allow'],
-    defaultId: 1,
-    cancelId: 0,
-    title: 'Tool Approval Required',
-    message: `${toolName} wants to access a protected path`,
-    detail: `Requested path: ${targetPath || '.'}\n\nAllow this tool invocation to continue?`,
-    noLink: true,
+  const sessionId = getCurrentAgentSessionId();
+  const request = createApprovalRequest({
+    sessionId,
+    toolName,
+    targetPath: targetPath || '.',
+    allowedPath: targetPath || '.',
   });
 
-  switch (result.response) {
-    case 1:
-      return 'allow_once' as const;
-    case 2:
-      return 'allow_session' as const;
-    case 3:
-      return 'allow_always' as const;
-    default:
-      return 'denied' as const;
-  }
+  approvalNotifier?.({ sessionId, requestId: request.id });
+
+  return new Promise<ApprovalDecision>((resolve) => {
+    pendingApprovals.set(request.id, resolve);
+  });
 }
 
 function logApprovalDecision(toolName: string, targetPath: string, decision: ApprovalDecision) {
@@ -151,6 +146,21 @@ export async function assertToolPathAccess(toolName: string, targetPath: string)
     resolvedPath: requestedPath,
     approval: 'not_required' as const,
   };
+}
+
+export function registerApprovalNotifier(notifier: (payload: { sessionId: string | null; requestId: string }) => void) {
+  approvalNotifier = notifier;
+}
+
+export function resolveToolApproval(requestId: string, decision: ApprovalDecision) {
+  const resolver = pendingApprovals.get(requestId);
+  if (!resolver) {
+    throw new Error('Approval request is no longer pending');
+  }
+
+  pendingApprovals.delete(requestId);
+  resolveApprovalRequest(requestId, decision);
+  resolver(decision);
 }
 
 export function listToolPermissions() {

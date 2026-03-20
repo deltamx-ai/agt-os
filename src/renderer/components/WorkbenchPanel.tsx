@@ -12,6 +12,7 @@ interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  pendingApprovals: ApprovalRequestRecord[];
   pendingChanges: PendingChangeRecord[];
   updatedAt: string | number | Date;
 }
@@ -27,13 +28,30 @@ interface PendingChangeRecord {
   createdAt: string | number | Date;
 }
 
+interface ApprovalRequestRecord {
+  id: string;
+  sessionId: string | null;
+  toolName: string;
+  targetPath: string;
+  allowedPath: string;
+  status: 'pending' | 'approved' | 'denied';
+  decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
+  createdAt: string | number | Date;
+}
+
 interface WorkbenchPanelProps {
   snapshot: WorkbenchSnapshot | null;
   onApplyChange: (changeId: string) => void;
   onRejectChange: (changeId: string) => void;
+  onResolveApproval: (requestId: string, decision: ApprovalRequestRecord['decision']) => void;
 }
 
-function WorkbenchPanel({ snapshot, onApplyChange, onRejectChange }: WorkbenchPanelProps) {
+function WorkbenchPanel({
+  snapshot,
+  onApplyChange,
+  onRejectChange,
+  onResolveApproval,
+}: WorkbenchPanelProps) {
   if (!snapshot) {
     return null;
   }
@@ -64,6 +82,37 @@ function WorkbenchPanel({ snapshot, onApplyChange, onRejectChange }: WorkbenchPa
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="workbench-section">
+        <div className="workbench-section__title">Approval Inbox</div>
+        {snapshot.pendingApprovals.length === 0 ? (
+          <div className="workbench-empty">No approval requests waiting.</div>
+        ) : (
+          <div className="workbench-approval-list">
+            {snapshot.pendingApprovals.map((request) => (
+              <article className="workbench-approval-card" key={request.id}>
+                <div className="workbench-approval-card__body">
+                  <div className="workbench-approval-card__title">{request.toolName}</div>
+                  <div className="workbench-approval-card__path">{request.targetPath}</div>
+                  <div className={`workbench-change-card__status workbench-change-card__status--${request.status}`}>
+                    {request.status}
+                  </div>
+                </div>
+                {request.status === 'pending' ? (
+                  <div className="workbench-approval-card__actions">
+                    <button type="button" onClick={() => onResolveApproval(request.id, 'denied')}>Deny</button>
+                    <button type="button" onClick={() => onResolveApproval(request.id, 'allow_once')}>Allow Once</button>
+                    <button type="button" onClick={() => onResolveApproval(request.id, 'allow_session')}>Allow Session</button>
+                    <button type="button" onClick={() => onResolveApproval(request.id, 'allow_always')}>Always Allow</button>
+                  </div>
+                ) : (
+                  <div className="workbench-empty">Decision: {request.decision}</div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="workbench-section">

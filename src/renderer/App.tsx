@@ -60,6 +60,16 @@ interface WorkbenchSnapshot {
     status: 'pending' | 'applied' | 'rejected';
     createdAt: string | number | Date;
   }>;
+  pendingApprovals: Array<{
+    id: string;
+    sessionId: string | null;
+    toolName: string;
+    targetPath: string;
+    allowedPath: string;
+    status: 'pending' | 'approved' | 'denied';
+    decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
+    createdAt: string | number | Date;
+  }>;
   updatedAt: string | number | Date;
 }
 
@@ -172,6 +182,10 @@ function App() {
       loadWorkbench(activeSessionId);
     };
 
+    const onApprovalRequested = () => {
+      loadWorkbench(activeSessionId);
+    };
+
     const onToolEnd = (payload: { name?: string; output?: unknown }) => {
       setToolCalls((prev) => {
         const next = [...prev];
@@ -206,6 +220,7 @@ function App() {
     ipc.on('agent:error', onError);
     ipc.on('agent:tool-start', onToolStart);
     ipc.on('agent:tool-end', onToolEnd);
+    ipc.on('approval:requested', onApprovalRequested);
 
     return () => {
       ipc.removeListener('agent:token', onToken);
@@ -213,6 +228,7 @@ function App() {
       ipc.removeListener('agent:error', onError);
       ipc.removeListener('agent:tool-start', onToolStart);
       ipc.removeListener('agent:tool-end', onToolEnd);
+      ipc.removeListener('approval:requested', onApprovalRequested);
     };
   }, [activeSessionId, loadWorkbench, scrollToBottom]);
 
@@ -281,6 +297,13 @@ function App() {
     });
   }, [activeSessionId]);
 
+  const handleResolveApproval = useCallback((requestId: string, decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null) => {
+    if (!activeSessionId || !decision) return;
+    ipc.invoke('approval:resolve', { sessionId: activeSessionId, requestId, decision }).then((snapshot: WorkbenchSnapshot) => {
+      setWorkbench(snapshot);
+    });
+  }, [activeSessionId]);
+
   if (hasProvider === null) return null; // loading
 
   return (
@@ -297,6 +320,7 @@ function App() {
           snapshot={workbench}
           onApplyChange={handleApplyChange}
           onRejectChange={handleRejectChange}
+          onResolveApproval={handleResolveApproval}
         />
         <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
         <div className="message-list" ref={messageListRef}>

@@ -101,6 +101,17 @@ export function initDatabase() {
       status TEXT NOT NULL DEFAULT 'pending',
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS approval_requests (
+      id TEXT PRIMARY KEY,
+      session_id TEXT REFERENCES sessions(id),
+      tool_name TEXT NOT NULL,
+      target_path TEXT NOT NULL,
+      allowed_path TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      decision TEXT,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   return db;

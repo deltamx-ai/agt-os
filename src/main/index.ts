@@ -9,6 +9,8 @@ import {
   ensureDefaultToolPermissions,
   listApprovalLogs,
   listToolPermissions,
+  registerApprovalNotifier,
+  resolveToolApproval,
   updateToolPermission,
 } from './tool-permissions';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
@@ -118,6 +120,11 @@ async function createSettingsWindow() {
 app.whenReady().then(async () => {
   initDatabase();
   ensureDefaultToolPermissions();
+  registerApprovalNotifier(({ sessionId }) => {
+    if (sessionId) {
+      mainWindow?.webContents.send('approval:requested', { sessionId });
+    }
+  });
   loader.setHostToolExecutor(async (toolName, input) => {
     const tool = builtinToolMap.get(toolName);
     if (!tool) {
@@ -277,6 +284,11 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('workbench:reject-change', (_event, { sessionId, changeId }) => {
     rejectPendingChange(changeId);
+    return getWorkbenchSnapshot(sessionId);
+  });
+
+  ipcMain.handle('approval:resolve', (_event, { sessionId, requestId, decision }) => {
+    resolveToolApproval(requestId, decision);
     return getWorkbenchSnapshot(sessionId);
   });
 

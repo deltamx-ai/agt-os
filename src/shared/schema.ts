@@ -80,3 +80,14 @@ export const pendingChanges = sqliteTable("pending_changes", {
   status: text("status").notNull().default("pending"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+export const approvalRequests = sqliteTable("approval_requests", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").references(() => sessions.id),
+  toolName: text("tool_name").notNull(),
+  targetPath: text("target_path").notNull(),
+  allowedPath: text("allowed_path").notNull(),
+  status: text("status").notNull().default("pending"),
+  decision: text("decision"),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});

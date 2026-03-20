@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { pendingChanges, sessionWorkbenchStates } from '../shared/schema';
+import { approvalRequests, pendingChanges, sessionWorkbenchStates } from '../shared/schema';
 
 export interface WorkbenchStep {
   id: string;
@@ -16,6 +16,7 @@ export interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  pendingApprovals: ApprovalRequestRecord[];
   pendingChanges: PendingChangeRecord[];
   updatedAt: Date;
 }
@@ -28,6 +29,17 @@ export interface PendingChangeRecord {
   originalContent: string;
   nextContent: string;
   status: 'pending' | 'applied' | 'rejected';
+  createdAt: Date;
+}
+
+export interface ApprovalRequestRecord {
+  id: string;
+  sessionId: string | null;
+  toolName: string;
+  targetPath: string;
+  allowedPath: string;
+  status: 'pending' | 'approved' | 'denied';
+  decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
   createdAt: Date;
 }
 
@@ -50,12 +62,19 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
       currentStep: null,
       steps: cloneDefaultSteps(),
       lastUserMessage: null,
+      pendingApprovals: [],
       pendingChanges: [],
       updatedAt: new Date(),
     };
   }
 
   const db = getDb();
+  const approvalRows = db
+    .select()
+    .from(approvalRequests)
+    .where(eq(approvalRequests.sessionId, sessionId))
+    .orderBy(desc(approvalRequests.createdAt))
+    .all() as ApprovalRequestRecord[];
   const pendingChangeRows = db
     .select()
     .from(pendingChanges)
@@ -69,6 +88,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
     currentStep: row.currentStep,
     steps: Array.isArray(row.steps) ? row.steps as WorkbenchStep[] : cloneDefaultSteps(),
     lastUserMessage: row.lastUserMessage,
+    pendingApprovals: approvalRows,
     pendingChanges: pendingChangeRows,
     updatedAt: row.updatedAt,
   };
@@ -112,6 +132,7 @@ export function startWorkbenchRun(sessionId: string, lastUserMessage: string) {
     currentStep: steps[1].id,
     steps,
     lastUserMessage,
+    pendingApprovals: getWorkbenchSnapshot(sessionId).pendingApprovals,
     pendingChanges: getWorkbenchSnapshot(sessionId).pendingChanges,
     updatedAt: new Date(),
   };
@@ -139,6 +160,7 @@ export function markWorkbenchStep(sessionId: string, stepId: string, status: Wor
     ...snapshot,
     currentStep,
     steps: nextSteps,
+    pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
@@ -155,6 +177,7 @@ export function completeWorkbenchRun(sessionId: string) {
     runStatus: 'completed',
     currentStep: 'respond',
     steps,
+    pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
@@ -175,6 +198,7 @@ export function failWorkbenchRun(sessionId: string, stepId?: string | null) {
     runStatus: 'error',
     currentStep: currentStep || null,
     steps,
+    pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
@@ -237,4 +261,42 @@ export function rejectPendingChange(changeId: string) {
     .run();
 
   return db.select().from(pendingChanges).where(eq(pendingChanges.id, changeId)).get();
+}
+
+export function createApprovalRequest(input: {
+  sessionId: string | null;
+  toolName: string;
+  targetPath: string;
+  allowedPath: string;
+}) {
+  const db = getDb();
+  const record: ApprovalRequestRecord = {
+    id: crypto.randomUUID(),
+    sessionId: input.sessionId,
+    toolName: input.toolName,
+    targetPath: input.targetPath,
+    allowedPath: input.allowedPath,
+    status: 'pending',
+    decision: null,
+    createdAt: new Date(),
+  };
+
+  db.insert(approvalRequests).values(record).run();
+  return record;
+}
+
+export function resolveApprovalRequest(changeId: string, decision: ApprovalRequestRecord['decision']) {
+  const db = getDb();
+  const record = db.select().from(approvalRequests).where(eq(approvalRequests.id, changeId)).get() as ApprovalRequestRecord | undefined;
+  if (!record) {
+    throw new Error('Approval request not found');
+  }
+
+  const status = decision === 'denied' ? 'denied' : 'approved';
+  db.update(approvalRequests)
+    .set({ status, decision })
+    .where(eq(approvalRequests.id, changeId))
+    .run();
+
+  return db.select().from(approvalRequests).where(eq(approvalRequests.id, changeId)).get() as ApprovalRequestRecord;
 }

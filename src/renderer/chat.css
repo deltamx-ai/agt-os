@@ -285,6 +285,50 @@
   overflow-wrap: anywhere;
 }
 
+.workbench-approval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workbench-approval-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+}
+
+.workbench-approval-card__title {
+  color: var(--text-h);
+  font-size: 14px;
+}
+
+.workbench-approval-card__path {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.workbench-approval-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.workbench-approval-card__actions button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-h);
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
 .tool-panel {
   margin: 12px auto 0;
   width: min(920px, calc(100% - 32px));
