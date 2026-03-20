@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
 import Sidebar from './components/Sidebar';
-import ToolPanel from './components/ToolPanel';
 import WorkbenchPanel from './components/WorkbenchPanel';
 import type { Message, Session, ToolCall, WorkbenchSnapshot } from './types';
 import './chat.css';
@@ -19,10 +18,15 @@ function App() {
   const [toolCalls, setToolCalls] = useState<ToolCall[]>([]);
   const [workbench, setWorkbench] = useState<WorkbenchSnapshot | null>(null);
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
+  const [isActionCenterOpen, setIsActionCenterOpen] = useState(false);
   const messageListRef = useRef<HTMLDivElement>(null);
 
   const activeSession = sessions.find((session) => session.id === activeSessionId) || null;
   const activeSessionsCount = sessions.filter((session) => !session.archivedAt).length;
+  const actionItemsCount =
+    (workbench?.pendingApprovals.filter((item) => item.status === 'pending').length || 0) +
+    (workbench?.pendingChanges.filter((item) => item.status === 'pending').length || 0) +
+    (workbench?.verifyResults.filter((item) => !item.success).length || 0);
 
   const scrollToBottom = useCallback(() => {
     if (messageListRef.current) {
@@ -219,6 +223,7 @@ function App() {
     setToolCalls([]);
     setWorkbench(null);
     setIsStreaming(false);
+    setIsActionCenterOpen(false);
   };
 
   const handleSelectSession = (id: string) => {
@@ -274,6 +279,14 @@ function App() {
       ]);
     });
   }, []);
+
+  const handleOpenActionCenter = () => {
+    setIsActionCenterOpen(true);
+  };
+
+  const handleCloseActionCenter = () => {
+    setIsActionCenterOpen(false);
+  };
 
   const handleApplyChange = useCallback((changeId: string) => {
     if (!activeSessionId) return;
@@ -338,6 +351,11 @@ function App() {
             <h1>{activeSession?.title || 'New Task'}</h1>
             <p>{activeSession ? 'Conversation, results, and controls for the selected task.' : `${activeSessionsCount} active tasks available.`}</p>
           </div>
+          <div className="chat-header__actions">
+            <button className="chat-header__action" type="button" onClick={handleOpenActionCenter}>
+              Actions {actionItemsCount > 0 ? `(${actionItemsCount})` : ''}
+            </button>
+          </div>
         </section>
         <section className="chat-shell">
           <div className="message-list" ref={messageListRef}>
@@ -361,17 +379,6 @@ function App() {
               />
             )}
           </div>
-          <aside className="chat-inspector">
-            <WorkbenchPanel
-              snapshot={workbench}
-              onApplyChange={handleApplyChange}
-              onRejectChange={handleRejectChange}
-              onResolveApproval={handleResolveApproval}
-              onResumeTask={handleResumeTask}
-              canResume={!isStreaming}
-            />
-            <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
-          </aside>
         </section>
         <ChatInput
           onSend={handleSend}
@@ -379,6 +386,18 @@ function App() {
           disabled={isStreaming}
           isStreaming={isStreaming}
         />
+        {isActionCenterOpen ? (
+          <WorkbenchPanel
+            snapshot={workbench}
+            toolCalls={toolCalls}
+            onApplyChange={handleApplyChange}
+            onRejectChange={handleRejectChange}
+            onResolveApproval={handleResolveApproval}
+            onResumeTask={handleResumeTask}
+            canResume={!isStreaming}
+            onClose={handleCloseActionCenter}
+          />
+        ) : null}
       </main>
     </div>
   );
