@@ -10,9 +10,16 @@ interface SidebarProps {
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
   onNewChat: () => void;
+  onOpenSettings: () => void;
 }
 
-function Sidebar({ sessions, activeSessionId, onSelectSession, onNewChat }: SidebarProps) {
+function Sidebar({
+  sessions,
+  activeSessionId,
+  onSelectSession,
+  onNewChat,
+  onOpenSettings,
+}: SidebarProps) {
   return (
     <aside className="sidebar">
       <button className="sidebar__new-btn" onClick={onNewChat}>
@@ -28,6 +35,16 @@ function Sidebar({ sessions, activeSessionId, onSelectSession, onNewChat }: Side
             {s.title}
           </div>
         ))}
+      </div>
+      <div className="sidebar__footer">
+        <button
+          className="sidebar__settings-btn"
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Open settings"
+        >
+          ...
+        </button>
       </div>
     </aside>
   );
