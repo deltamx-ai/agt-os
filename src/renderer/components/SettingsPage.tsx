@@ -388,14 +388,33 @@ function SettingsPage() {
                             <h3>{plugin.displayName}</h3>
                             <div className="tool-registry__meta">
                               <span className="tool-registry__source">{plugin.kind}</span>
-                              <span>{plugin.sourcePath}</span>
+                              <span>{plugin.enabled ? 'enabled' : 'disabled'}</span>
                             </div>
                           </div>
                           <span className={`tool-registry__badge ${plugin.status === 'error' ? 'tool-registry__badge--error' : ''}`}>
                             {plugin.enabled ? plugin.status : 'disabled'}
                           </span>
                         </div>
-                        <p>{plugin.tools.length > 0 ? plugin.tools.join(', ') : 'No tools exposed'}</p>
+                        <div className="plugin-detail-grid">
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Source</span>
+                            <span className="plugin-detail-value">{plugin.sourcePath}</span>
+                          </div>
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Entry</span>
+                            <span className="plugin-detail-value">{plugin.entryPath || 'N/A'}</span>
+                          </div>
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Type</span>
+                            <span className="plugin-detail-value">{plugin.kind}</span>
+                          </div>
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Tools</span>
+                            <span className="plugin-detail-value">
+                              {plugin.tools.length > 0 ? plugin.tools.join(', ') : 'No tools exposed'}
+                            </span>
+                          </div>
+                        </div>
                         <div className="tool-registry__actions">
                           <button
                             className="settings-placeholder__action"
