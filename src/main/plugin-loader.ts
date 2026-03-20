@@ -1,9 +1,22 @@
 import fs from 'fs';
 import path from 'path';
+import { fork } from 'child_process';
 import { pathToFileURL } from 'url';
 import { tool, StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
 import type { ToolDefinition } from './builtin-tools';
+
+const PLUGIN_TIMEOUT_MS = 15_000;
+
+interface PluginModuleInfo {
+  manifest: {
+    id: string;
+    description: string;
+    schema: Record<string, z.ZodTypeAny>;
+  };
+  entryPath: string;
+  source: string;
+}
 
 export class PluginLoader {
   private pluginsPath: string;
@@ -12,6 +25,108 @@ export class PluginLoader {
 
   constructor(pluginsPath: string) {
     this.pluginsPath = pluginsPath;
+  }
+
+  private getRunnerPath() {
+    return path.join(__dirname, 'plugin-runner.cjs');
+  }
+
+  private executeIsolatedPlugin(entryPath: string, input: unknown) {
+    return new Promise<unknown>((resolve, reject) => {
+      const child = fork(this.getRunnerPath(), {
+        cwd: path.dirname(entryPath),
+        env: {},
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      });
+
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error('Plugin execution timed out'));
+      }, PLUGIN_TIMEOUT_MS);
+
+      child.once('message', (message: { ok?: boolean; result?: unknown; error?: string }) => {
+        clearTimeout(timer);
+        child.kill();
+
+        if (message.ok) {
+          resolve(message.result);
+          return;
+        }
+
+        reject(new Error(message.error || 'Plugin execution failed'));
+      });
+
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        child.kill();
+        reject(error);
+      });
+
+      child.send({
+        pluginEntry: entryPath,
+        input,
+      });
+    });
+  }
+
+  private async loadLegacyPlugin(fullPath: string) {
+    const fileUrl = `${pathToFileURL(fullPath).href}?t=${Date.now()}`;
+    const plugin = await import(fileUrl);
+    const manifest = plugin.manifest || plugin.default?.manifest;
+
+    if (!manifest) {
+      throw new Error('Plugin manifest not found');
+    }
+
+    return {
+      manifest,
+      entryPath: fullPath,
+      source: fullPath,
+    } satisfies PluginModuleInfo;
+  }
+
+  private async loadPackagePlugin(pluginDir: string) {
+    const packageJsonPath = path.join(pluginDir, 'package.json');
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')) as {
+      name?: string;
+      main?: string;
+      ['agt-os-plugin']?: string | { entry?: string };
+    };
+
+    const pluginConfig = packageJson['agt-os-plugin'];
+    if (!pluginConfig) {
+      throw new Error('Missing "agt-os-plugin" entry in package.json');
+    }
+
+    const relativeEntry = typeof pluginConfig === 'string'
+      ? pluginConfig
+      : pluginConfig.entry || packageJson.main;
+
+    if (!relativeEntry) {
+      throw new Error('Plugin package does not define an entry file');
+    }
+
+    const entryPath = path.resolve(pluginDir, relativeEntry);
+    const pluginModule = await import(`${pathToFileURL(entryPath).href}?t=${Date.now()}`);
+    const manifest = pluginModule.manifest || pluginModule.default?.manifest;
+
+    if (!manifest) {
+      throw new Error('Plugin manifest not found');
+    }
+
+    return {
+      manifest,
+      entryPath,
+      source: packageJson.name || pluginDir,
+    } satisfies PluginModuleInfo;
+  }
+
+  private async loadPluginModule(fullPath: string, isDirectory: boolean) {
+    if (isDirectory) {
+      return this.loadPackagePlugin(fullPath);
+    }
+
+    return this.loadLegacyPlugin(fullPath);
   }
 
   async loadPlugins() {
@@ -24,32 +139,30 @@ export class PluginLoader {
     this.toolDefinitions = [];
 
     for (const file of files) {
-      if (file.endsWith('.js') || file.endsWith('.ts')) {
-        const fullPath = path.resolve(this.pluginsPath, file);
-        try {
-          const fileUrl = `${pathToFileURL(fullPath).href}?t=${Date.now()}`;
-          const plugin = await import(fileUrl);
-          const manifest = plugin.manifest || plugin.default?.manifest;
-          const execute = plugin.execute || plugin.default?.execute;
+      const fullPath = path.resolve(this.pluginsPath, file);
+      const stats = fs.statSync(fullPath);
+      const isPluginFile = stats.isFile() && (file.endsWith('.js') || file.endsWith('.ts'));
+      const isPluginPackage = stats.isDirectory() && fs.existsSync(path.join(fullPath, 'package.json'));
 
-          if (manifest && typeof execute === 'function') {
-            const dynamicTool = tool(
-              async (input) => execute(input),
-              {
-                name: manifest.id,
-                description: manifest.description,
-                schema: z.object(manifest.schema),
-              }
-            );
-            this.tools.push(dynamicTool);
-            this.toolDefinitions.push({
-              name: manifest.id,
-              description: manifest.description,
-              source: fullPath,
-              type: 'plugin',
-              status: 'loaded',
-            });
-          }
+      if (isPluginFile || isPluginPackage) {
+        try {
+          const pluginModule = await this.loadPluginModule(fullPath, isPluginPackage);
+          const dynamicTool = tool(
+            async (input) => this.executeIsolatedPlugin(pluginModule.entryPath, input),
+            {
+              name: pluginModule.manifest.id,
+              description: pluginModule.manifest.description,
+              schema: z.object(pluginModule.manifest.schema),
+            }
+          );
+          this.tools.push(dynamicTool);
+          this.toolDefinitions.push({
+            name: pluginModule.manifest.id,
+            description: pluginModule.manifest.description,
+            source: pluginModule.source,
+            type: 'plugin',
+            status: 'loaded',
+          });
         } catch (err) {
           console.error(`Failed to load plugin ${file}:`, err);
           this.toolDefinitions.push({

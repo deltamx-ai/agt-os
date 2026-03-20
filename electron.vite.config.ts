@@ -14,7 +14,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/main/index.ts')
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'plugin-runner': resolve(__dirname, 'src/main/plugin-runner.ts')
         },
         external: nodeExternals,
         output: {
