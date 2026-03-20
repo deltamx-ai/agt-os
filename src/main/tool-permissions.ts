@@ -19,10 +19,17 @@ function resolveWorkspacePath(targetPath: string) {
 
 export function ensureDefaultToolPermissions() {
   const db = getDb();
+  const deprecatedToolNames = ['browse_files', 'search_code'];
   const defaults = [
-    { toolName: 'browse_files', allowedPath: '.', requiresApproval: false },
-    { toolName: 'search_code', allowedPath: '.', requiresApproval: false },
+    { toolName: 'search_workspace', allowedPath: '.', requiresApproval: false },
+    { toolName: 'read_workspace', allowedPath: '.', requiresApproval: false },
+    { toolName: 'edit_workspace', allowedPath: '.', requiresApproval: true },
+    { toolName: 'verify_workspace', allowedPath: '.', requiresApproval: true },
   ];
+
+  for (const toolName of deprecatedToolNames) {
+    db.delete(toolPermissions).where(eq(toolPermissions.toolName, toolName)).run();
+  }
 
   for (const permission of defaults) {
     const existing = db
