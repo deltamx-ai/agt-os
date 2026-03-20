@@ -42,6 +42,28 @@ export class PluginLoader {
     this.pluginsPath = pluginsPath;
   }
 
+  private getStatePath() {
+    return path.join(this.pluginsPath, '.plugin-state.json');
+  }
+
+  private readState(): Record<string, { enabled?: boolean }> {
+    const statePath = this.getStatePath();
+    if (!fs.existsSync(statePath)) {
+      return {};
+    }
+
+    try {
+      return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
+    } catch {
+      return {};
+    }
+  }
+
+  private writeState(state: Record<string, { enabled?: boolean }>) {
+    fs.mkdirSync(this.pluginsPath, { recursive: true });
+    fs.writeFileSync(this.getStatePath(), JSON.stringify(state, null, 2), 'utf-8');
+  }
+
   private getRunnerPath() {
     return path.join(__dirname, 'plugin-runner.cjs');
   }
@@ -154,6 +176,7 @@ export class PluginLoader {
     }
 
     const files = fs.readdirSync(this.pluginsPath);
+    const state = this.readState();
     this.tools = [];
     this.toolDefinitions = [];
     this.pluginRecords = [];
@@ -165,6 +188,21 @@ export class PluginLoader {
       const isPluginPackage = stats.isDirectory() && fs.existsSync(path.join(fullPath, 'package.json'));
 
       if (isPluginFile || isPluginPackage) {
+        const enabled = state[file]?.enabled !== false;
+
+        if (!enabled) {
+          this.pluginRecords.push({
+            id: path.basename(file, path.extname(file)),
+            displayName: path.basename(fullPath),
+            sourcePath: fullPath,
+            kind: isPluginPackage ? 'package' : 'legacy',
+            enabled: false,
+            status: 'loaded',
+            tools: [],
+          });
+          continue;
+        }
+
         try {
           const pluginModule = await this.loadPluginModule(fullPath, isPluginPackage);
           const dynamicTool = tool(
@@ -250,6 +288,33 @@ export class PluginLoader {
     fs.cpSync(sourceDir, targetDir, { recursive: true });
 
     return targetDir;
+  }
+
+  setPluginEnabled(sourcePath: string, enabled: boolean) {
+    const state = this.readState();
+    const key = path.basename(sourcePath);
+    state[key] = {
+      ...(state[key] || {}),
+      enabled,
+    };
+    this.writeState(state);
+  }
+
+  removePlugin(sourcePath: string) {
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error('Plugin path does not exist');
+    }
+
+    const state = this.readState();
+    delete state[path.basename(sourcePath)];
+    this.writeState(state);
+
+    const stats = fs.statSync(sourcePath);
+    if (stats.isDirectory()) {
+      fs.rmSync(sourcePath, { recursive: true, force: true });
+    } else {
+      fs.rmSync(sourcePath, { force: true });
+    }
   }
 
   getTools() {

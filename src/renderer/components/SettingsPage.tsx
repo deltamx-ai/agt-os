@@ -164,6 +164,41 @@ function SettingsPage() {
     }
   };
 
+  const handleSetPluginEnabled = async (sourcePath: string, enabled: boolean) => {
+    setPluginsActionError('');
+    setPluginsNotice('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const result = await window.electron.ipcRenderer.invoke('plugins:set-enabled', {
+        sourcePath,
+        enabled,
+      });
+      setPlugins(result.plugins);
+      setTools(result.tools);
+      setPluginsNotice(`${enabled ? 'Enabled' : 'Disabled'} plugin ${sourcePath}`);
+    } catch (error: unknown) {
+      setPluginsActionError(error instanceof Error ? error.message : 'Failed to update plugin state');
+    }
+  };
+
+  const handleRemovePlugin = async (sourcePath: string) => {
+    setPluginsActionError('');
+    setPluginsNotice('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const result = await window.electron.ipcRenderer.invoke('plugins:remove', {
+        sourcePath,
+      });
+      setPlugins(result.plugins);
+      setTools(result.tools);
+      setPluginsNotice(`Removed plugin ${sourcePath}`);
+    } catch (error: unknown) {
+      setPluginsActionError(error instanceof Error ? error.message : 'Failed to remove plugin');
+    }
+  };
+
   const loadPermissions = React.useCallback(async () => {
     setPermissionsLoading(true);
     setPermissionsError('');
@@ -357,10 +392,26 @@ function SettingsPage() {
                             </div>
                           </div>
                           <span className={`tool-registry__badge ${plugin.status === 'error' ? 'tool-registry__badge--error' : ''}`}>
-                            {plugin.status}
+                            {plugin.enabled ? plugin.status : 'disabled'}
                           </span>
                         </div>
                         <p>{plugin.tools.length > 0 ? plugin.tools.join(', ') : 'No tools exposed'}</p>
+                        <div className="tool-registry__actions">
+                          <button
+                            className="settings-placeholder__action"
+                            type="button"
+                            onClick={() => handleSetPluginEnabled(plugin.sourcePath, !plugin.enabled)}
+                          >
+                            {plugin.enabled ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            className="settings-placeholder__action settings-placeholder__action--danger"
+                            type="button"
+                            onClick={() => handleRemovePlugin(plugin.sourcePath)}
+                          >
+                            Uninstall
+                          </button>
+                        </div>
                         {plugin.error ? <div className="tool-registry__error">{plugin.error}</div> : null}
                       </article>
                     ))}

@@ -598,6 +598,11 @@
   cursor: default;
 }
 
+.settings-placeholder__action--danger {
+  color: #c53030;
+  border-color: rgba(229, 62, 62, 0.35);
+}
+
 .tool-registry {
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -684,6 +689,12 @@
   background: rgba(229, 62, 62, 0.08);
   color: #c53030;
   font-size: 13px;
+}
+
+.tool-registry__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .tool-registry__empty {

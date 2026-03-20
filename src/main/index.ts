@@ -136,6 +136,28 @@ app.whenReady().then(async () => {
     return loader.getPluginRecords();
   });
 
+  ipcMain.handle('plugins:set-enabled', async (_event, { sourcePath, enabled }) => {
+    loader.setPluginEnabled(sourcePath, enabled);
+    await loader.loadPlugins();
+    const tools = serializeTools();
+    notifyToolsUpdated();
+    return {
+      plugins: loader.getPluginRecords(),
+      tools,
+    };
+  });
+
+  ipcMain.handle('plugins:remove', async (_event, { sourcePath }) => {
+    loader.removePlugin(sourcePath);
+    await loader.loadPlugins();
+    const tools = serializeTools();
+    notifyToolsUpdated();
+    return {
+      plugins: loader.getPluginRecords(),
+      tools,
+    };
+  });
+
   ipcMain.handle('plugins:import-local', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Import Local Plugin Package',
