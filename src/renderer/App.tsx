@@ -50,6 +50,16 @@ interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  pendingChanges: Array<{
+    id: string;
+    sessionId: string;
+    toolName: string;
+    targetPath: string;
+    originalContent: string;
+    nextContent: string;
+    status: 'pending' | 'applied' | 'rejected';
+    createdAt: string | number | Date;
+  }>;
   updatedAt: string | number | Date;
 }
 
@@ -257,6 +267,20 @@ function App() {
     ipc.invoke('settings:open');
   };
 
+  const handleApplyChange = useCallback((changeId: string) => {
+    if (!activeSessionId) return;
+    ipc.invoke('workbench:apply-change', { sessionId: activeSessionId, changeId }).then((snapshot: WorkbenchSnapshot) => {
+      setWorkbench(snapshot);
+    });
+  }, [activeSessionId]);
+
+  const handleRejectChange = useCallback((changeId: string) => {
+    if (!activeSessionId) return;
+    ipc.invoke('workbench:reject-change', { sessionId: activeSessionId, changeId }).then((snapshot: WorkbenchSnapshot) => {
+      setWorkbench(snapshot);
+    });
+  }, [activeSessionId]);
+
   if (hasProvider === null) return null; // loading
 
   return (
@@ -269,7 +293,11 @@ function App() {
         onOpenSettings={handleOpenSettings}
       />
       <main className="chat-main">
-        <WorkbenchPanel snapshot={workbench} />
+        <WorkbenchPanel
+          snapshot={workbench}
+          onApplyChange={handleApplyChange}
+          onRejectChange={handleRejectChange}
+        />
         <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
         <div className="message-list" ref={messageListRef}>
           {messages.length === 0 && !isStreaming && (

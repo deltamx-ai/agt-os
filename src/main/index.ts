@@ -14,7 +14,7 @@ import {
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
 import { sessions, messages, traceLogs } from '../shared/schema';
-import { getWorkbenchSnapshot } from './workbench-state';
+import { applyPendingChange, getWorkbenchSnapshot, rejectPendingChange } from './workbench-state';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -267,6 +267,16 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('workbench:get', (_event, sessionId: string) => {
+    return getWorkbenchSnapshot(sessionId);
+  });
+
+  ipcMain.handle('workbench:apply-change', (_event, { sessionId, changeId }) => {
+    applyPendingChange(changeId);
+    return getWorkbenchSnapshot(sessionId);
+  });
+
+  ipcMain.handle('workbench:reject-change', (_event, { sessionId, changeId }) => {
+    rejectPendingChange(changeId);
     return getWorkbenchSnapshot(sessionId);
   });
 

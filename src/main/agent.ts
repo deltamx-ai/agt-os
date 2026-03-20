@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { getActiveProvider } from './providers';
 import { messages as messagesTable, traceLogs } from '../shared/schema';
+import { setCurrentAgentSessionId } from './agent-runtime';
 import {
   completeWorkbenchRun,
   failWorkbenchRun,
@@ -92,6 +93,7 @@ export async function runAgent(
   }> = [];
 
   try {
+    setCurrentAgentSessionId(sessionId);
     startWorkbenchRun(sessionId, userMessage);
     const model = createModel(provider);
     const boundModel = tools.length > 0 ? model.bindTools(tools) : model;
@@ -269,6 +271,7 @@ export async function runAgent(
       mainWindow.webContents.send('agent:error', errorMessage);
     }
   } finally {
+    setCurrentAgentSessionId(null);
     currentController = null;
   }
 }

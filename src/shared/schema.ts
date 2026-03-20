@@ -69,3 +69,14 @@ export const sessionWorkbenchStates = sqliteTable("session_workbench_states", {
   lastUserMessage: text("last_user_message"),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 });
+
+export const pendingChanges = sqliteTable("pending_changes", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull().references(() => sessions.id),
+  toolName: text("tool_name").notNull(),
+  targetPath: text("target_path").notNull(),
+  originalContent: text("original_content").notNull(),
+  nextContent: text("next_content").notNull(),
+  status: text("status").notNull().default("pending"),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});

@@ -90,6 +90,17 @@ export function initDatabase() {
       last_user_message TEXT,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS pending_changes (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      tool_name TEXT NOT NULL,
+      target_path TEXT NOT NULL,
+      original_content TEXT NOT NULL,
+      next_content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL
+    );
   `);
 
   return db;

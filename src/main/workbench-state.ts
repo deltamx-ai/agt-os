@@ -1,6 +1,8 @@
-import { eq } from 'drizzle-orm';
+import fs from 'fs';
+import path from 'path';
+import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { sessionWorkbenchStates } from '../shared/schema';
+import { pendingChanges, sessionWorkbenchStates } from '../shared/schema';
 
 export interface WorkbenchStep {
   id: string;
@@ -14,7 +16,19 @@ export interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  pendingChanges: PendingChangeRecord[];
   updatedAt: Date;
+}
+
+export interface PendingChangeRecord {
+  id: string;
+  sessionId: string;
+  toolName: string;
+  targetPath: string;
+  originalContent: string;
+  nextContent: string;
+  status: 'pending' | 'applied' | 'rejected';
+  createdAt: Date;
 }
 
 const DEFAULT_STEPS: WorkbenchStep[] = [
@@ -36,9 +50,18 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
       currentStep: null,
       steps: cloneDefaultSteps(),
       lastUserMessage: null,
+      pendingChanges: [],
       updatedAt: new Date(),
     };
   }
+
+  const db = getDb();
+  const pendingChangeRows = db
+    .select()
+    .from(pendingChanges)
+    .where(eq(pendingChanges.sessionId, sessionId))
+    .orderBy(desc(pendingChanges.createdAt))
+    .all() as PendingChangeRecord[];
 
   return {
     sessionId,
@@ -46,6 +69,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
     currentStep: row.currentStep,
     steps: Array.isArray(row.steps) ? row.steps as WorkbenchStep[] : cloneDefaultSteps(),
     lastUserMessage: row.lastUserMessage,
+    pendingChanges: pendingChangeRows,
     updatedAt: row.updatedAt,
   };
 }
@@ -88,6 +112,7 @@ export function startWorkbenchRun(sessionId: string, lastUserMessage: string) {
     currentStep: steps[1].id,
     steps,
     lastUserMessage,
+    pendingChanges: getWorkbenchSnapshot(sessionId).pendingChanges,
     updatedAt: new Date(),
   };
 
@@ -114,6 +139,7 @@ export function markWorkbenchStep(sessionId: string, stepId: string, status: Wor
     ...snapshot,
     currentStep,
     steps: nextSteps,
+    pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
 
@@ -129,6 +155,7 @@ export function completeWorkbenchRun(sessionId: string) {
     runStatus: 'completed',
     currentStep: 'respond',
     steps,
+    pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
 
@@ -148,9 +175,66 @@ export function failWorkbenchRun(sessionId: string, stepId?: string | null) {
     runStatus: 'error',
     currentStep: currentStep || null,
     steps,
+    pendingChanges: snapshot.pendingChanges,
     updatedAt: new Date(),
   };
 
   upsertSnapshot(nextSnapshot);
   return nextSnapshot;
+}
+
+export function queuePendingChange(input: {
+  sessionId: string;
+  toolName: string;
+  targetPath: string;
+  originalContent: string;
+  nextContent: string;
+}) {
+  const db = getDb();
+  const record: PendingChangeRecord = {
+    id: crypto.randomUUID(),
+    sessionId: input.sessionId,
+    toolName: input.toolName,
+    targetPath: input.targetPath,
+    originalContent: input.originalContent,
+    nextContent: input.nextContent,
+    status: 'pending',
+    createdAt: new Date(),
+  };
+
+  db.insert(pendingChanges).values(record).run();
+  return record;
+}
+
+export function applyPendingChange(changeId: string) {
+  const db = getDb();
+  const record = db.select().from(pendingChanges).where(eq(pendingChanges.id, changeId)).get() as PendingChangeRecord | undefined;
+  if (!record) {
+    throw new Error('Pending change not found');
+  }
+
+  fs.mkdirSync(path.dirname(record.targetPath), { recursive: true });
+  fs.writeFileSync(record.targetPath, record.nextContent, 'utf-8');
+
+  db.update(pendingChanges)
+    .set({ status: 'applied' })
+    .where(eq(pendingChanges.id, changeId))
+    .run();
+
+  return db.select().from(pendingChanges).where(eq(pendingChanges.id, changeId)).get();
+}
+
+export function rejectPendingChange(changeId: string) {
+  const db = getDb();
+  const record = db.select().from(pendingChanges).where(eq(pendingChanges.id, changeId)).get();
+  if (!record) {
+    throw new Error('Pending change not found');
+  }
+
+  db.update(pendingChanges)
+    .set({ status: 'rejected' })
+    .where(eq(pendingChanges.id, changeId))
+    .run();
+
+  return db.select().from(pendingChanges).where(eq(pendingChanges.id, changeId)).get();
 }

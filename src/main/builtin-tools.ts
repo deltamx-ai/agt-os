@@ -5,6 +5,8 @@ import { promisify } from 'util';
 import { tool, type StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { assertToolPathAccess } from './tool-permissions';
+import { getCurrentAgentSessionId } from './agent-runtime';
+import { queuePendingChange } from './workbench-state';
 
 const execFileAsync = promisify(execFile);
 const WORKSPACE_ROOT = process.cwd();
@@ -221,8 +223,18 @@ export function createBuiltinTools(): StructuredTool[] {
         nextContent = content ?? '';
       }
 
-      fs.mkdirSync(path.dirname(access.resolvedPath), { recursive: true });
-      fs.writeFileSync(access.resolvedPath, nextContent, 'utf-8');
+      const sessionId = getCurrentAgentSessionId();
+      if (!sessionId) {
+        throw new Error('No active session for workspace edit');
+      }
+
+      const pendingChange = queuePendingChange({
+        sessionId,
+        toolName: 'edit_workspace',
+        targetPath: access.resolvedPath,
+        originalContent: currentContent,
+        nextContent,
+      });
 
       return JSON.stringify({
         tool: 'edit_workspace',
@@ -230,6 +242,8 @@ export function createBuiltinTools(): StructuredTool[] {
         path: toWorkspaceRelative(access.resolvedPath),
         mode,
         bytesWritten: Buffer.byteLength(nextContent, 'utf-8'),
+        pendingChangeId: pendingChange.id,
+        status: 'pending_review',
       });
     },
     {
