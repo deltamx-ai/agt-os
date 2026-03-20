@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
 import Sidebar from './components/Sidebar';
-import ProviderSetup from './components/ProviderSetup';
+import ProviderManager from './components/ProviderManager';
 import './chat.css';
 
 interface Message {
@@ -16,6 +16,15 @@ interface Session {
   title: string;
 }
 
+interface Provider {
+  id: string;
+  name: string;
+  providerType: string;
+  model: string;
+  baseUrl?: string | null;
+  isActive?: boolean | null;
+}
+
 // @ts-expect-error electron exposed via preload
 const ipc = window.electron.ipcRenderer;
 
@@ -26,6 +35,7 @@ function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
+  const [isProviderManagerOpen, setIsProviderManagerOpen] = useState(false);
   const messageListRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -136,8 +146,8 @@ function App() {
     setActiveSessionId(id);
   };
 
-  const handleProviderComplete = () => {
-    setHasProvider(true);
+  const handleProvidersChange = (providers: Provider[]) => {
+    setHasProvider(providers.length > 0);
   };
 
   if (hasProvider === null) return null; // loading
@@ -151,6 +161,15 @@ function App() {
         onNewChat={handleNewChat}
       />
       <main className="chat-main">
+        <div className="chat-main__toolbar">
+          <button
+            className="chat-main__settings-btn"
+            type="button"
+            onClick={() => setIsProviderManagerOpen(true)}
+          >
+            Providers
+          </button>
+        </div>
         <div className="message-list" ref={messageListRef}>
           {messages.length === 0 && !isStreaming && (
             <div className="message-list__empty">Start a conversation</div>
@@ -169,7 +188,12 @@ function App() {
           isStreaming={isStreaming}
         />
       </main>
-      {!hasProvider && <ProviderSetup onComplete={handleProviderComplete} />}
+      {(!hasProvider || isProviderManagerOpen) && (
+        <ProviderManager
+          onClose={hasProvider ? () => setIsProviderManagerOpen(false) : undefined}
+          onProvidersChange={handleProvidersChange}
+        />
+      )}
     </div>
   );
 }
