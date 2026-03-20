@@ -319,6 +319,12 @@ function App() {
     });
   }, [refreshSessions]);
 
+  const handleToggleSessionArchived = useCallback((sessionId: string, archived: boolean) => {
+    ipc.invoke('session:set-archived', { sessionId, archived }).then(async () => {
+      await refreshSessions();
+    });
+  }, [refreshSessions]);
+
   const handleApplyChange = useCallback((changeId: string) => {
     if (!activeSessionId) return;
     ipc.invoke('workbench:apply-change', { sessionId: activeSessionId, changeId }).then((snapshot: WorkbenchSnapshot) => {
@@ -371,6 +377,7 @@ function App() {
         onNewChat={handleNewChat}
         onOpenSettings={handleOpenSettings}
         onRenameSession={handleRenameSession}
+        onToggleSessionArchived={handleToggleSessionArchived}
       />
       <main className="chat-main">
         <WorkbenchPanel

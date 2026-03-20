@@ -24,6 +24,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
+      archived_at INTEGER,
       created_at INTEGER NOT NULL
     );
 
@@ -124,6 +125,11 @@ export function initDatabase() {
       created_at INTEGER NOT NULL
     );
   `);
+
+  const sessionColumns = sqlite.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+  if (!sessionColumns.some((column) => column.name === 'archived_at')) {
+    sqlite.exec(`ALTER TABLE sessions ADD COLUMN archived_at INTEGER`);
+  }
 
   return db;
 }

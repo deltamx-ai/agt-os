@@ -1,7 +1,7 @@
 import fs from 'fs';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'path';
-import { eq, desc } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
 import { PluginLoader } from './plugin-loader';
 import { createBuiltinTools, getBuiltinToolDefinitions } from './builtin-tools';
@@ -260,7 +260,11 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('session:list', () => {
     const db = getDb();
-    return db.select().from(sessions).orderBy(desc(sessions.createdAt)).all();
+    return db
+      .select()
+      .from(sessions)
+      .orderBy(asc(sessions.archivedAt), desc(sessions.createdAt))
+      .all();
   });
 
   ipcMain.handle('session:update-title', (_event, { sessionId, title }: { sessionId: string; title: string }) => {
@@ -272,6 +276,16 @@ app.whenReady().then(async () => {
 
     db.update(sessions)
       .set({ title: nextTitle })
+      .where(eq(sessions.id, sessionId))
+      .run();
+
+    return db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+  });
+
+  ipcMain.handle('session:set-archived', (_event, { sessionId, archived }: { sessionId: string; archived: boolean }) => {
+    const db = getDb();
+    db.update(sessions)
+      .set({ archivedAt: archived ? new Date() : null })
       .where(eq(sessions.id, sessionId))
       .run();
 
