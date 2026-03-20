@@ -81,6 +81,15 @@ export function initDatabase() {
       decision TEXT NOT NULL,
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS session_workbench_states (
+      session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+      run_status TEXT NOT NULL DEFAULT 'idle',
+      current_step TEXT,
+      steps TEXT NOT NULL,
+      last_user_message TEXT,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   return db;

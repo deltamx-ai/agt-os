@@ -14,6 +14,7 @@ import {
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
 import { sessions, messages, traceLogs } from '../shared/schema';
+import { getWorkbenchSnapshot } from './workbench-state';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -263,6 +264,10 @@ app.whenReady().then(async () => {
       .where(eq(messages.sessionId, sessionId))
       .orderBy(messages.createdAt)
       .all();
+  });
+
+  ipcMain.handle('workbench:get', (_event, sessionId: string) => {
+    return getWorkbenchSnapshot(sessionId);
   });
 
   // Agent communication

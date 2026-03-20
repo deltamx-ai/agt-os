@@ -3,6 +3,7 @@ import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
 import Sidebar from './components/Sidebar';
 import ToolPanel from './components/ToolPanel';
+import WorkbenchPanel from './components/WorkbenchPanel';
 import './chat.css';
 
 interface Message {
@@ -37,6 +38,21 @@ interface ToolCall {
   status: 'running' | 'success' | 'aborted' | 'error';
 }
 
+interface WorkbenchStep {
+  id: string;
+  label: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'error';
+}
+
+interface WorkbenchSnapshot {
+  sessionId: string;
+  runStatus: 'idle' | 'running' | 'completed' | 'error';
+  currentStep: string | null;
+  steps: WorkbenchStep[];
+  lastUserMessage: string | null;
+  updatedAt: string | number | Date;
+}
+
 // @ts-expect-error electron exposed via preload
 const ipc = window.electron.ipcRenderer;
 
@@ -47,6 +63,7 @@ function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
   const [toolCalls, setToolCalls] = useState<ToolCall[]>([]);
+  const [workbench, setWorkbench] = useState<WorkbenchSnapshot | null>(null);
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
 
@@ -77,12 +94,14 @@ function App() {
       setMessages(msgs);
       setTimeout(scrollToBottom, 50);
     });
-  }, [activeSessionId, scrollToBottom]);
+    loadWorkbench(activeSessionId);
+  }, [activeSessionId, loadWorkbench, scrollToBottom]);
 
   // Streaming event listeners
   useEffect(() => {
     const onToken = (text: string) => {
       setStreamingContent((prev) => prev + text);
+      loadWorkbench(activeSessionId);
       scrollToBottom();
     };
 
@@ -105,6 +124,7 @@ function App() {
         )
       );
       setIsStreaming(false);
+      loadWorkbench(activeSessionId);
       setTimeout(scrollToBottom, 50);
     };
 
@@ -126,6 +146,7 @@ function App() {
           toolCalls: failedToolCalls,
         },
       ]);
+      loadWorkbench(activeSessionId);
     };
 
     const onToolStart = (payload: { name?: string; input?: unknown }) => {
@@ -138,6 +159,7 @@ function App() {
           status: 'running',
         },
       ]);
+      loadWorkbench(activeSessionId);
     };
 
     const onToolEnd = (payload: { name?: string; output?: unknown }) => {
@@ -166,6 +188,7 @@ function App() {
           },
         ];
       });
+      loadWorkbench(activeSessionId);
     };
 
     ipc.on('agent:token', onToken);
@@ -181,7 +204,7 @@ function App() {
       ipc.removeListener('agent:tool-start', onToolStart);
       ipc.removeListener('agent:tool-end', onToolEnd);
     };
-  }, [scrollToBottom]);
+  }, [activeSessionId, loadWorkbench, scrollToBottom]);
 
   const handleSend = async (text: string) => {
     let sessionId = activeSessionId;
@@ -201,6 +224,7 @@ function App() {
     setIsStreaming(true);
     setStreamingContent('');
     setToolCalls([]);
+    loadWorkbench(sessionId);
 
     ipc.send('agent:send', { sessionId, message: text });
     setTimeout(scrollToBottom, 50);
@@ -215,6 +239,7 @@ function App() {
     setMessages([]);
     setStreamingContent('');
     setToolCalls([]);
+    setWorkbench(null);
     setIsStreaming(false);
   };
 
@@ -244,6 +269,7 @@ function App() {
         onOpenSettings={handleOpenSettings}
       />
       <main className="chat-main">
+        <WorkbenchPanel snapshot={workbench} />
         <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
         <div className="message-list" ref={messageListRef}>
           {messages.length === 0 && !isStreaming && (
@@ -278,3 +304,13 @@ function App() {
 }
 
 export default App;
+  const loadWorkbench = useCallback((sessionId: string | null) => {
+    if (!sessionId) {
+      setWorkbench(null);
+      return;
+    }
+
+    ipc.invoke('workbench:get', sessionId).then((snapshot: WorkbenchSnapshot) => {
+      setWorkbench(snapshot);
+    });
+  }, []);

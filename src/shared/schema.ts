@@ -60,3 +60,12 @@ export const approvalLogs = sqliteTable("approval_logs", {
   decision: text("decision").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+export const sessionWorkbenchStates = sqliteTable("session_workbench_states", {
+  sessionId: text("session_id").primaryKey().references(() => sessions.id),
+  runStatus: text("run_status").notNull().default("idle"),
+  currentStep: text("current_step"),
+  steps: text("steps", { mode: "json" }).notNull(),
+  lastUserMessage: text("last_user_message"),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});

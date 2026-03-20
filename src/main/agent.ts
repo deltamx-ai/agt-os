@@ -10,6 +10,12 @@ import { eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { getActiveProvider } from './providers';
 import { messages as messagesTable, traceLogs } from '../shared/schema';
+import {
+  completeWorkbenchRun,
+  failWorkbenchRun,
+  markWorkbenchStep,
+  startWorkbenchRun,
+} from './workbench-state';
 
 let currentController: AbortController | null = null;
 
@@ -86,6 +92,7 @@ export async function runAgent(
   }> = [];
 
   try {
+    startWorkbenchRun(sessionId, userMessage);
     const model = createModel(provider);
     const boundModel = tools.length > 0 ? model.bindTools(tools) : model;
 
@@ -150,6 +157,7 @@ export async function runAgent(
           }
         }
       } else if (event.event === 'on_tool_start') {
+        markWorkbenchStep(sessionId, 'execute', 'in_progress');
         step++;
         toolCalls.push({
           step,
@@ -168,6 +176,8 @@ export async function runAgent(
           toolCall.status = 'success';
         }
 
+        markWorkbenchStep(sessionId, 'execute', 'in_progress');
+
         mainWindow.webContents.send('agent:tool-end', {
           name: event.name,
           output: event.data?.output,
@@ -184,6 +194,7 @@ export async function runAgent(
           createdAt: new Date(),
         }).run();
       } else if (event.event === 'on_chat_model_end') {
+        markWorkbenchStep(sessionId, 'respond', 'in_progress');
         const usage = event.data?.output?.usage_metadata;
         if (usage) {
           totalTokens.input += usage.input_tokens ?? 0;
@@ -225,11 +236,14 @@ export async function runAgent(
       createdAt: new Date(),
     }).run();
 
+    completeWorkbenchRun(sessionId);
+
     mainWindow.webContents.send('agent:done', { totalTokens });
   } catch (err: unknown) {
     const errorMessage = err instanceof Error ? err.message : String(err);
 
     if (errorMessage.includes('aborted')) {
+      failWorkbenchRun(sessionId);
       mainWindow.webContents.send('agent:done', { aborted: true });
     } else {
       const runningTool = toolCalls.findLast((item) => item.status === 'running');
@@ -249,6 +263,8 @@ export async function runAgent(
         latency: Date.now() - startTime,
         createdAt: new Date(),
       }).run();
+
+      failWorkbenchRun(sessionId);
 
       mainWindow.webContents.send('agent:error', errorMessage);
     }
