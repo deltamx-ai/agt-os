@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ChatMessage from './components/ChatMessage';
 import ChatInput from './components/ChatInput';
 import Sidebar from './components/Sidebar';
-import ProviderManager from './components/ProviderManager';
+import ToolPanel from './components/ToolPanel';
 import './chat.css';
 
 interface Message {
@@ -25,6 +25,14 @@ interface Provider {
   isActive?: boolean | null;
 }
 
+interface ToolCall {
+  id: string;
+  name: string;
+  input?: unknown;
+  output?: unknown;
+  status: 'running' | 'success' | 'aborted';
+}
+
 // @ts-expect-error electron exposed via preload
 const ipc = window.electron.ipcRenderer;
 
@@ -34,8 +42,8 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
+  const [toolCalls, setToolCalls] = useState<ToolCall[]>([]);
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
-  const [isProviderManagerOpen, setIsProviderManagerOpen] = useState(false);
   const messageListRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -84,6 +92,11 @@ function App() {
         }
         return '';
       });
+      setToolCalls((prev) =>
+        prev.map((toolCall) =>
+          toolCall.status === 'running' ? { ...toolCall, status: 'success' } : toolCall
+        )
+      );
       setIsStreaming(false);
       setTimeout(scrollToBottom, 50);
     };
@@ -91,20 +104,69 @@ function App() {
     const onError = (error: string) => {
       setStreamingContent('');
       setIsStreaming(false);
+      setToolCalls((prev) =>
+        prev.map((toolCall) =>
+          toolCall.status === 'running' ? { ...toolCall, status: 'aborted' } : toolCall
+        )
+      );
       setMessages((msgs) => [
         ...msgs,
         { id: crypto.randomUUID(), role: 'ai', content: `Error: ${error}` },
       ]);
     };
 
+    const onToolStart = (payload: { name?: string; input?: unknown }) => {
+      setToolCalls((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          name: payload.name || 'unknown-tool',
+          input: payload.input,
+          status: 'running',
+        },
+      ]);
+    };
+
+    const onToolEnd = (payload: { name?: string; output?: unknown }) => {
+      setToolCalls((prev) => {
+        const next = [...prev];
+        const index = next.findIndex(
+          (toolCall) => toolCall.name === payload.name && toolCall.status === 'running'
+        );
+
+        if (index >= 0) {
+          next[index] = {
+            ...next[index],
+            output: payload.output,
+            status: 'success',
+          };
+          return next;
+        }
+
+        return [
+          ...prev,
+          {
+            id: crypto.randomUUID(),
+            name: payload.name || 'unknown-tool',
+            output: payload.output,
+            status: 'success',
+          },
+        ];
+      });
+    };
+
     ipc.on('agent:token', onToken);
     ipc.on('agent:done', onDone);
     ipc.on('agent:error', onError);
+    ipc.on('agent:tool-start', onToolStart);
+    ipc.on('agent:tool-end', onToolEnd);
 
     return () => {
       ipc.removeListener('agent:token', onToken);
       ipc.removeListener('agent:done', onDone);
       ipc.removeListener('agent:error', onError);
+      ipc.removeListener('agent:tool-start', onToolStart);
+      ipc.removeListener('agent:tool-end', onToolEnd);
     };
   }, [scrollToBottom]);
 
@@ -125,6 +187,7 @@ function App() {
     ]);
     setIsStreaming(true);
     setStreamingContent('');
+    setToolCalls([]);
 
     ipc.send('agent:send', { sessionId, message: text });
     setTimeout(scrollToBottom, 50);
@@ -138,16 +201,22 @@ function App() {
     setActiveSessionId(null);
     setMessages([]);
     setStreamingContent('');
+    setToolCalls([]);
     setIsStreaming(false);
   };
 
   const handleSelectSession = (id: string) => {
     if (isStreaming) return;
     setActiveSessionId(id);
+    setToolCalls([]);
   };
 
   const handleProvidersChange = (providers: Provider[]) => {
     setHasProvider(providers.length > 0);
+  };
+
+  const handleOpenSettings = () => {
+    ipc.invoke('settings:open');
   };
 
   if (hasProvider === null) return null; // loading
@@ -159,17 +228,10 @@ function App() {
         activeSessionId={activeSessionId}
         onSelectSession={handleSelectSession}
         onNewChat={handleNewChat}
+        onOpenSettings={handleOpenSettings}
       />
       <main className="chat-main">
-        <div className="chat-main__toolbar">
-          <button
-            className="chat-main__settings-btn"
-            type="button"
-            onClick={() => setIsProviderManagerOpen(true)}
-          >
-            Providers
-          </button>
-        </div>
+        <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
         <div className="message-list" ref={messageListRef}>
           {messages.length === 0 && !isStreaming && (
             <div className="message-list__empty">Start a conversation</div>
@@ -188,12 +250,6 @@ function App() {
           isStreaming={isStreaming}
         />
       </main>
-      {(!hasProvider || isProviderManagerOpen) && (
-        <ProviderManager
-          onClose={hasProvider ? () => setIsProviderManagerOpen(false) : undefined}
-          onProvidersChange={handleProvidersChange}
-        />
-      )}
     </div>
   );
 }

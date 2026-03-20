@@ -9,11 +9,53 @@ interface Provider {
   baseUrl?: string | null;
   isActive?: boolean | null;
 }
+
+interface ToolDefinition {
+  name: string;
+  description?: string;
+}
+
 type SettingsTab = 'provider' | 'tools';
 
 function SettingsPage() {
   const [activeTab, setActiveTab] = React.useState<SettingsTab>('provider');
   const [, setProviders] = React.useState<Provider[]>([]);
+  const [tools, setTools] = React.useState<ToolDefinition[]>([]);
+  const [toolsLoading, setToolsLoading] = React.useState(false);
+  const [toolsError, setToolsError] = React.useState('');
+
+  React.useEffect(() => {
+    if (activeTab !== 'tools') return;
+
+    let cancelled = false;
+
+    async function loadTools() {
+      setToolsLoading(true);
+      setToolsError('');
+
+      try {
+        // @ts-expect-error electron exposed via preload
+        const nextTools = await window.electron.ipcRenderer.invoke('get-tools');
+        if (!cancelled) {
+          setTools(nextTools);
+        }
+      } catch (error: unknown) {
+        if (!cancelled) {
+          setToolsError(error instanceof Error ? error.message : 'Failed to load tools');
+        }
+      } finally {
+        if (!cancelled) {
+          setToolsLoading(false);
+        }
+      }
+    }
+
+    loadTools();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   return (
     <div className="settings-page">
@@ -47,13 +89,44 @@ function SettingsPage() {
             <ProviderManager onProvidersChange={setProviders} variant="page" />
           )}
           {activeTab === 'tools' && (
-            <div className="settings-placeholder">
-              <div className="settings-placeholder__eyebrow">Tools</div>
-              <h2>Plugins management is the next workspace.</h2>
-              <p>
-                This page is now reserved for plugin and tool management. The next step will
-                populate it with loaded tools, plugin status, and refresh controls.
-              </p>
+            <div className="settings-tools">
+              <div className="settings-placeholder">
+                <div className="settings-placeholder__eyebrow">Tools</div>
+                <h2>Loaded tools</h2>
+                <p>
+                  This page shows the tools currently loaded by the app. Refresh controls and
+                  plugin lifecycle actions will be added next.
+                </p>
+              </div>
+
+              <div className="tool-registry">
+                {toolsLoading ? (
+                  <div className="tool-registry__empty">Loading tools...</div>
+                ) : toolsError ? (
+                  <div className="tool-registry__empty tool-registry__empty--error">
+                    {toolsError}
+                  </div>
+                ) : tools.length === 0 ? (
+                  <div className="tool-registry__empty">
+                    No tools loaded. Add plugins to the plugins directory to see them here.
+                  </div>
+                ) : (
+                  <>
+                    <div className="tool-registry__summary">{tools.length} tools loaded</div>
+                    <div className="tool-registry__list">
+                      {tools.map((tool) => (
+                        <article className="tool-registry__item" key={tool.name}>
+                          <div className="tool-registry__item-top">
+                            <h3>{tool.name}</h3>
+                            <span className="tool-registry__badge">loaded</span>
+                          </div>
+                          <p>{tool.description || 'No description provided.'}</p>
+                        </article>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </section>
