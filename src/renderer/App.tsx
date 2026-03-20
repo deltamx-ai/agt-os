@@ -325,6 +325,21 @@ function App() {
     });
   }, [refreshSessions]);
 
+  const handleDeleteSession = useCallback((sessionId: string) => {
+    ipc.invoke('session:delete', sessionId).then(async () => {
+      if (activeSessionId === sessionId) {
+        setActiveSessionId(null);
+        setMessages([]);
+        setToolCalls([]);
+        setWorkbench(null);
+        setStreamingContent('');
+        setIsStreaming(false);
+      }
+
+      await refreshSessions();
+    });
+  }, [activeSessionId, refreshSessions]);
+
   const handleApplyChange = useCallback((changeId: string) => {
     if (!activeSessionId) return;
     ipc.invoke('workbench:apply-change', { sessionId: activeSessionId, changeId }).then((snapshot: WorkbenchSnapshot) => {
@@ -378,6 +393,7 @@ function App() {
         onOpenSettings={handleOpenSettings}
         onRenameSession={handleRenameSession}
         onToggleSessionArchived={handleToggleSessionArchived}
+        onDeleteSession={handleDeleteSession}
       />
       <main className="chat-main">
         <WorkbenchPanel

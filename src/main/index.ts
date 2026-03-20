@@ -15,7 +15,15 @@ import {
 } from './tool-permissions';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
-import { sessions, messages, traceLogs } from '../shared/schema';
+import {
+  approvalRequests,
+  messages,
+  pendingChanges,
+  sessions,
+  sessionWorkbenchStates,
+  traceLogs,
+  verifyResults,
+} from '../shared/schema';
 import { applyPendingChange, getWorkbenchSnapshot, rejectPendingChange } from './workbench-state';
 
 let mainWindow: BrowserWindow | null = null;
@@ -290,6 +298,18 @@ app.whenReady().then(async () => {
       .run();
 
     return db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+  });
+
+  ipcMain.handle('session:delete', (_event, sessionId: string) => {
+    const db = getDb();
+    db.delete(messages).where(eq(messages.sessionId, sessionId)).run();
+    db.delete(traceLogs).where(eq(traceLogs.sessionId, sessionId)).run();
+    db.delete(sessionWorkbenchStates).where(eq(sessionWorkbenchStates.sessionId, sessionId)).run();
+    db.delete(pendingChanges).where(eq(pendingChanges.sessionId, sessionId)).run();
+    db.delete(approvalRequests).where(eq(approvalRequests.sessionId, sessionId)).run();
+    db.delete(verifyResults).where(eq(verifyResults.sessionId, sessionId)).run();
+    db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+    return true;
   });
 
   ipcMain.handle('session:messages', (_event, sessionId: string) => {

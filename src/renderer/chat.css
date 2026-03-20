@@ -122,6 +122,11 @@
   cursor: pointer;
 }
 
+.sidebar__item-action--danger {
+  color: #c53030;
+  border-color: rgba(229, 62, 62, 0.35);
+}
+
 .sidebar__rename-input {
   width: 100%;
   border: 1px solid var(--border);
