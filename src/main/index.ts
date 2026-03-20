@@ -7,12 +7,13 @@ import { PluginLoader } from './plugin-loader';
 import { createBuiltinTools, getBuiltinToolDefinitions } from './builtin-tools';
 import {
   ensureDefaultToolPermissions,
+  listApprovalLogs,
   listToolPermissions,
   updateToolPermission,
 } from './tool-permissions';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
-import { sessions, messages } from '../shared/schema';
+import { sessions, messages, traceLogs } from '../shared/schema';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -141,6 +142,22 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('tool-permissions:update', (_event, { toolName, allowedPath, requiresApproval }) => {
     return updateToolPermission(toolName, { allowedPath, requiresApproval });
+  });
+
+  ipcMain.handle('audit:list', () => {
+    const db = getDb();
+    const traceErrors = db
+      .select()
+      .from(traceLogs)
+      .where(eq(traceLogs.status, 'error'))
+      .orderBy(desc(traceLogs.createdAt))
+      .limit(20)
+      .all();
+
+    return {
+      approvals: listApprovalLogs(20),
+      traceErrors,
+    };
   });
 
   // Provider management

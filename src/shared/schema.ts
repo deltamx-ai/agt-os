@@ -52,3 +52,11 @@ export const toolPermissions = sqliteTable("tool_permissions", {
   requiresApproval: integer("requires_approval", { mode: "boolean" }).default(true),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+export const approvalLogs = sqliteTable("approval_logs", {
+  id: text("id").primaryKey(),
+  toolName: text("tool_name").notNull(),
+  targetPath: text("target_path").notNull(),
+  decision: text("decision").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});

@@ -1,8 +1,8 @@
 import { dialog } from 'electron';
 import path from 'path';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { toolPermissions } from '../shared/schema';
+import { approvalLogs, toolPermissions } from '../shared/schema';
 
 const WORKSPACE_ROOT = process.cwd();
 
@@ -65,6 +65,17 @@ async function requestToolApproval(toolName: string, targetPath: string) {
   return result.response === 1;
 }
 
+function logApprovalDecision(toolName: string, targetPath: string, decision: 'allowed' | 'denied') {
+  const db = getDb();
+  db.insert(approvalLogs).values({
+    id: crypto.randomUUID(),
+    toolName,
+    targetPath: targetPath || '.',
+    decision,
+    createdAt: new Date(),
+  }).run();
+}
+
 export async function assertToolPathAccess(toolName: string, targetPath: string) {
   const db = getDb();
   const permission = db
@@ -88,8 +99,11 @@ export async function assertToolPathAccess(toolName: string, targetPath: string)
   if (permission.requiresApproval) {
     const approved = await requestToolApproval(toolName, targetPath);
     if (!approved) {
+      logApprovalDecision(toolName, targetPath, 'denied');
       throw new Error(`Tool "${toolName}" was denied approval for path "${targetPath || '.'}"`);
     }
+
+    logApprovalDecision(toolName, targetPath, 'allowed');
 
     return {
       resolvedPath: requestedPath,
@@ -138,4 +152,14 @@ export function updateToolPermission(toolName: string, data: {
     .from(toolPermissions)
     .where(eq(toolPermissions.toolName, toolName))
     .get();
+}
+
+export function listApprovalLogs(limit = 20) {
+  const db = getDb();
+  return db
+    .select()
+    .from(approvalLogs)
+    .orderBy(desc(approvalLogs.createdAt))
+    .limit(limit)
+    .all();
 }

@@ -26,7 +26,23 @@ interface ToolPermission {
   requiresApproval?: boolean | null;
 }
 
-type SettingsTab = 'provider' | 'tools' | 'permissions';
+interface ApprovalLog {
+  id: string;
+  toolName: string;
+  targetPath: string;
+  decision: string;
+  createdAt: string | number | Date;
+}
+
+interface TraceError {
+  id: string;
+  toolName?: string | null;
+  content: string;
+  errorMessage?: string | null;
+  createdAt: string | number | Date;
+}
+
+type SettingsTab = 'provider' | 'tools' | 'permissions' | 'audit';
 
 function SettingsPage() {
   const [activeTab, setActiveTab] = React.useState<SettingsTab>('provider');
@@ -44,6 +60,10 @@ function SettingsPage() {
   const [permissionsSaving, setPermissionsSaving] = React.useState<Record<string, boolean>>({});
   const [permissionsError, setPermissionsError] = React.useState('');
   const [permissionsNotice, setPermissionsNotice] = React.useState('');
+  const [auditLoading, setAuditLoading] = React.useState(false);
+  const [auditError, setAuditError] = React.useState('');
+  const [approvalLogs, setApprovalLogs] = React.useState<ApprovalLog[]>([]);
+  const [traceErrors, setTraceErrors] = React.useState<TraceError[]>([]);
 
   const loadTools = React.useCallback(async (mode: 'load' | 'refresh' = 'load') => {
     if (mode === 'refresh') {
@@ -123,6 +143,27 @@ function SettingsPage() {
     loadPermissions();
   }, [activeTab, loadPermissions]);
 
+  const loadAudit = React.useCallback(async () => {
+    setAuditLoading(true);
+    setAuditError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const result = await window.electron.ipcRenderer.invoke('audit:list');
+      setApprovalLogs(result.approvals);
+      setTraceErrors(result.traceErrors);
+    } catch (error: unknown) {
+      setAuditError(error instanceof Error ? error.message : 'Failed to load audit records');
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (activeTab !== 'audit') return;
+    loadAudit();
+  }, [activeTab, loadAudit]);
+
   const updatePermissionDraft = (toolName: string, nextDraft: {
     allowedPath: string;
     requiresApproval: boolean;
@@ -193,6 +234,13 @@ function SettingsPage() {
             onClick={() => setActiveTab('permissions')}
           >
             Permissions
+          </button>
+          <button
+            className={`settings-nav__item ${activeTab === 'audit' ? 'settings-nav__item--active' : ''}`}
+            type="button"
+            onClick={() => setActiveTab('audit')}
+          >
+            Audit
           </button>
         </aside>
 
@@ -353,6 +401,86 @@ function SettingsPage() {
                     </div>
                   </>
                 )}
+              </div>
+            </div>
+          )}
+          {activeTab === 'audit' && (
+            <div className="settings-tools">
+              <div className="settings-placeholder">
+                <div className="settings-placeholder__top">
+                  <div>
+                    <div className="settings-placeholder__eyebrow">Audit</div>
+                    <h2>Recent approvals and failures</h2>
+                    <p>
+                      Review recent approval decisions and the latest tool execution failures from
+                      one place.
+                    </p>
+                  </div>
+                  <button
+                    className="settings-placeholder__action"
+                    type="button"
+                    onClick={loadAudit}
+                    disabled={auditLoading}
+                  >
+                    {auditLoading ? 'Refreshing...' : 'Refresh Audit'}
+                  </button>
+                </div>
+              </div>
+
+              {auditError ? (
+                <div className="tool-registry__empty tool-registry__empty--error">{auditError}</div>
+              ) : null}
+
+              <div className="audit-grid">
+                <div className="tool-registry">
+                  <div className="tool-registry__summary">Recent approval decisions</div>
+                  {approvalLogs.length === 0 ? (
+                    <div className="tool-registry__empty">No approval records yet.</div>
+                  ) : (
+                    <div className="audit-list">
+                      {approvalLogs.map((entry) => (
+                        <article className="audit-item" key={entry.id}>
+                          <div className="audit-item__top">
+                            <div className="audit-item__name">{entry.toolName}</div>
+                            <div className={`tool-registry__badge ${entry.decision === 'denied' ? 'tool-registry__badge--error' : ''}`}>
+                              {entry.decision}
+                            </div>
+                          </div>
+                          <div className="audit-item__meta">{entry.targetPath}</div>
+                          <div className="audit-item__meta">
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="tool-registry">
+                  <div className="tool-registry__summary">Recent tool failures</div>
+                  {traceErrors.length === 0 ? (
+                    <div className="tool-registry__empty">No tool failures recorded.</div>
+                  ) : (
+                    <div className="audit-list">
+                      {traceErrors.map((entry) => (
+                        <article className="audit-item" key={entry.id}>
+                          <div className="audit-item__top">
+                            <div className="audit-item__name">{entry.toolName || 'agent'}</div>
+                            <div className="tool-registry__badge tool-registry__badge--error">
+                              error
+                            </div>
+                          </div>
+                          <div className="audit-item__error">
+                            {entry.errorMessage || entry.content}
+                          </div>
+                          <div className="audit-item__meta">
+                            {new Date(entry.createdAt).toLocaleString()}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

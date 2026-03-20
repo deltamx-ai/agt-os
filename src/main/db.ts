@@ -73,6 +73,14 @@ export function initDatabase() {
       requires_approval INTEGER DEFAULT 1,
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS approval_logs (
+      id TEXT PRIMARY KEY,
+      tool_name TEXT NOT NULL,
+      target_path TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   return db;
