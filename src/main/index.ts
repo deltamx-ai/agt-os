@@ -1,7 +1,7 @@
 import fs from 'fs';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'path';
-import { asc, desc, eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
 import { PluginLoader } from './plugin-loader';
 import { createBuiltinTools, getBuiltinToolDefinitions } from './builtin-tools';
@@ -16,15 +16,18 @@ import {
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
 import {
-  approvalRequests,
-  messages,
-  pendingChanges,
-  sessions,
-  sessionWorkbenchStates,
   traceLogs,
-  verifyResults,
 } from '../shared/schema';
 import { applyPendingChange, getWorkbenchSnapshot, rejectPendingChange } from './workbench-state';
+import {
+  buildSessionExport,
+  createSession,
+  deleteSession,
+  listSessionMessages,
+  listSessions,
+  setSessionArchived,
+  updateSessionTitle,
+} from './session-service';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -259,65 +262,28 @@ app.whenReady().then(async () => {
 
   // Session management
   ipcMain.handle('session:create', (_event, title: string) => {
-    const db = getDb();
-    const id = crypto.randomUUID();
-    const session = { id, title, createdAt: new Date() };
-    db.insert(sessions).values(session).run();
-    return session;
+    return createSession(title);
   });
 
   ipcMain.handle('session:list', () => {
-    const db = getDb();
-    return db
-      .select()
-      .from(sessions)
-      .orderBy(asc(sessions.archivedAt), desc(sessions.createdAt))
-      .all();
+    return listSessions();
   });
 
   ipcMain.handle('session:update-title', (_event, { sessionId, title }: { sessionId: string; title: string }) => {
-    const db = getDb();
-    const nextTitle = title.trim();
-    if (!nextTitle) {
-      throw new Error('Session title cannot be empty');
-    }
-
-    db.update(sessions)
-      .set({ title: nextTitle })
-      .where(eq(sessions.id, sessionId))
-      .run();
-
-    return db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+    return updateSessionTitle(sessionId, title);
   });
 
   ipcMain.handle('session:set-archived', (_event, { sessionId, archived }: { sessionId: string; archived: boolean }) => {
-    const db = getDb();
-    db.update(sessions)
-      .set({ archivedAt: archived ? new Date() : null })
-      .where(eq(sessions.id, sessionId))
-      .run();
-
-    return db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+    return setSessionArchived(sessionId, archived);
   });
 
   ipcMain.handle('session:delete', (_event, sessionId: string) => {
-    const db = getDb();
-    db.delete(messages).where(eq(messages.sessionId, sessionId)).run();
-    db.delete(traceLogs).where(eq(traceLogs.sessionId, sessionId)).run();
-    db.delete(sessionWorkbenchStates).where(eq(sessionWorkbenchStates.sessionId, sessionId)).run();
-    db.delete(pendingChanges).where(eq(pendingChanges.sessionId, sessionId)).run();
-    db.delete(approvalRequests).where(eq(approvalRequests.sessionId, sessionId)).run();
-    db.delete(verifyResults).where(eq(verifyResults.sessionId, sessionId)).run();
-    db.delete(sessions).where(eq(sessions.id, sessionId)).run();
-    return true;
+    return deleteSession(sessionId);
   });
 
   ipcMain.handle('session:export', async (_event, sessionId: string) => {
-    const db = getDb();
-    const session = db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (!session) {
-      throw new Error('Session not found');
-    }
+    const payload = buildSessionExport(sessionId);
+    const session = payload.session;
 
     const saveResult = await dialog.showSaveDialog({
       title: 'Export Session Record',
@@ -329,25 +295,12 @@ app.whenReady().then(async () => {
       return null;
     }
 
-    const payload = {
-      session,
-      messages: db.select().from(messages).where(eq(messages.sessionId, sessionId)).orderBy(messages.createdAt).all(),
-      traceLogs: db.select().from(traceLogs).where(eq(traceLogs.sessionId, sessionId)).orderBy(traceLogs.createdAt).all(),
-      workbench: getWorkbenchSnapshot(sessionId),
-    };
-
     fs.writeFileSync(saveResult.filePath, JSON.stringify(payload, null, 2), 'utf-8');
     return { filePath: saveResult.filePath };
   });
 
   ipcMain.handle('session:messages', (_event, sessionId: string) => {
-    const db = getDb();
-    return db
-      .select()
-      .from(messages)
-      .where(eq(messages.sessionId, sessionId))
-      .orderBy(messages.createdAt)
-      .all();
+    return listSessionMessages(sessionId);
   });
 
   ipcMain.handle('workbench:get', (_event, sessionId: string) => {

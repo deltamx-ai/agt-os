@@ -1,55 +1,5 @@
 import React from 'react';
-
-interface WorkbenchStep {
-  id: string;
-  label: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'error';
-}
-
-interface WorkbenchSnapshot {
-  sessionId: string;
-  runStatus: 'idle' | 'running' | 'completed' | 'error';
-  currentStep: string | null;
-  steps: WorkbenchStep[];
-  lastUserMessage: string | null;
-  pendingApprovals: ApprovalRequestRecord[];
-  pendingChanges: PendingChangeRecord[];
-  verifyResults: VerifyResultRecord[];
-  updatedAt: string | number | Date;
-}
-
-interface PendingChangeRecord {
-  id: string;
-  sessionId: string;
-  toolName: string;
-  targetPath: string;
-  originalContent: string;
-  nextContent: string;
-  status: 'pending' | 'applied' | 'rejected';
-  createdAt: string | number | Date;
-}
-
-interface ApprovalRequestRecord {
-  id: string;
-  sessionId: string | null;
-  toolName: string;
-  targetPath: string;
-  allowedPath: string;
-  status: 'pending' | 'approved' | 'denied';
-  decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
-  createdAt: string | number | Date;
-}
-
-interface VerifyResultRecord {
-  id: string;
-  sessionId: string;
-  action: 'build' | 'lint' | 'test';
-  command: string;
-  success: boolean;
-  stdout: string;
-  stderr: string;
-  createdAt: string | number | Date;
-}
+import type { ApprovalRequestRecord, WorkbenchSnapshot } from '../types';
 
 interface WorkbenchPanelProps {
   snapshot: WorkbenchSnapshot | null;

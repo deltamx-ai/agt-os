@@ -4,85 +4,8 @@ import ChatInput from './components/ChatInput';
 import Sidebar from './components/Sidebar';
 import ToolPanel from './components/ToolPanel';
 import WorkbenchPanel from './components/WorkbenchPanel';
+import type { Message, Session, ToolCall, WorkbenchSnapshot } from './types';
 import './chat.css';
-
-interface Message {
-  id: string;
-  role: 'human' | 'ai';
-  content: string;
-  toolCalls?: ToolCall[];
-}
-
-interface Session {
-  id: string;
-  title: string;
-  archivedAt?: string | number | Date | null;
-}
-
-interface Provider {
-  id: string;
-  name: string;
-  providerType: string;
-  model: string;
-  baseUrl?: string | null;
-  isActive?: boolean | null;
-}
-
-interface ToolCall {
-  id?: string;
-  step?: number;
-  name: string;
-  input?: unknown;
-  output?: unknown;
-  approval?: 'granted' | 'not_required';
-  error?: string;
-  status: 'running' | 'success' | 'aborted' | 'error';
-}
-
-interface WorkbenchStep {
-  id: string;
-  label: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'error';
-}
-
-interface WorkbenchSnapshot {
-  sessionId: string;
-  runStatus: 'idle' | 'running' | 'completed' | 'error';
-  currentStep: string | null;
-  steps: WorkbenchStep[];
-  lastUserMessage: string | null;
-  pendingChanges: Array<{
-    id: string;
-    sessionId: string;
-    toolName: string;
-    targetPath: string;
-    originalContent: string;
-    nextContent: string;
-    status: 'pending' | 'applied' | 'rejected';
-    createdAt: string | number | Date;
-  }>;
-  pendingApprovals: Array<{
-    id: string;
-    sessionId: string | null;
-    toolName: string;
-    targetPath: string;
-    allowedPath: string;
-    status: 'pending' | 'approved' | 'denied';
-    decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
-    createdAt: string | number | Date;
-  }>;
-  verifyResults: Array<{
-    id: string;
-    sessionId: string;
-    action: 'build' | 'lint' | 'test';
-    command: string;
-    success: boolean;
-    stdout: string;
-    stderr: string;
-    createdAt: string | number | Date;
-  }>;
-  updatedAt: string | number | Date;
-}
 
 // @ts-expect-error electron exposed via preload
 const ipc = window.electron.ipcRenderer;
@@ -97,6 +20,9 @@ function App() {
   const [workbench, setWorkbench] = useState<WorkbenchSnapshot | null>(null);
   const [hasProvider, setHasProvider] = useState<boolean | null>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
+
+  const activeSession = sessions.find((session) => session.id === activeSessionId) || null;
+  const activeSessionsCount = sessions.filter((session) => !session.archivedAt).length;
 
   const scrollToBottom = useCallback(() => {
     if (messageListRef.current) {
@@ -116,9 +42,9 @@ function App() {
   }, []);
 
   const refreshSessions = useCallback(async () => {
-    const list = await ipc.invoke('session:list');
+    const list = await ipc.invoke('session:list') as Session[];
     setSessions(list);
-    return list as Session[];
+    return list;
   }, []);
 
   // Check if provider is configured
@@ -301,10 +227,6 @@ function App() {
     setToolCalls([]);
   };
 
-  const handleProvidersChange = (providers: Provider[]) => {
-    setHasProvider(providers.length > 0);
-  };
-
   const handleOpenSettings = () => {
     ipc.invoke('settings:open');
   };
@@ -410,6 +332,13 @@ function App() {
         onExportSession={handleExportSession}
       />
       <main className="chat-main">
+        <section className="chat-header">
+          <div>
+            <div className="chat-header__eyebrow">Task Delivery</div>
+            <h1>{activeSession?.title || 'New Task'}</h1>
+            <p>{activeSession ? 'Conversation, results, and controls for the selected task.' : `${activeSessionsCount} active tasks available.`}</p>
+          </div>
+        </section>
         <WorkbenchPanel
           snapshot={workbench}
           onApplyChange={handleApplyChange}
@@ -418,28 +347,30 @@ function App() {
           onResumeTask={handleResumeTask}
           canResume={!isStreaming}
         />
-        <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
-        <div className="message-list" ref={messageListRef}>
-          {messages.length === 0 && !isStreaming && (
-            <div className="message-list__empty">Start a conversation</div>
-          )}
-          {messages.map((msg) => (
-            <ChatMessage
-              key={msg.id}
-              role={msg.role}
-              content={msg.content}
-              toolCalls={msg.toolCalls}
-            />
-          ))}
-          {isStreaming && streamingContent && (
-            <ChatMessage
-              role="ai"
-              content={streamingContent}
-              isStreaming
-              toolCalls={toolCalls}
-            />
-          )}
-        </div>
+        <section className="chat-shell">
+          <div className="message-list" ref={messageListRef}>
+            {messages.length === 0 && !isStreaming && (
+              <div className="message-list__empty">Start a conversation</div>
+            )}
+            {messages.map((msg) => (
+              <ChatMessage
+                key={msg.id}
+                role={msg.role}
+                content={msg.content}
+                toolCalls={msg.toolCalls}
+              />
+            ))}
+            {isStreaming && streamingContent && (
+              <ChatMessage
+                role="ai"
+                content={streamingContent}
+                isStreaming
+                toolCalls={toolCalls}
+              />
+            )}
+          </div>
+          <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
+        </section>
         <ChatInput
           onSend={handleSend}
           onAbort={handleAbort}

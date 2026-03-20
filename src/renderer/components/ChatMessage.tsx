@@ -1,14 +1,5 @@
 import React from 'react';
-
-interface ToolCall {
-  step?: number;
-  name: string;
-  input?: unknown;
-  output?: unknown;
-  approval?: 'granted' | 'not_required';
-  error?: string;
-  status: 'running' | 'success' | 'aborted' | 'error';
-}
+import type { ToolCall } from '../types';
 
 interface ChatMessageProps {
   role: 'human' | 'ai';

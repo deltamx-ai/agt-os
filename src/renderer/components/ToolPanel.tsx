@@ -1,12 +1,5 @@
 import React from 'react';
-
-interface ToolCall {
-  id: string;
-  name: string;
-  input?: unknown;
-  output?: unknown;
-  status: 'running' | 'success' | 'aborted';
-}
+import type { ToolCall } from '../types';
 
 interface ToolPanelProps {
   toolCalls: ToolCall[];

@@ -1,10 +1,5 @@
 import React from 'react';
-
-interface Session {
-  id: string;
-  title: string;
-  archivedAt?: string | number | Date | null;
-}
+import type { Session } from '../types';
 
 interface SidebarProps {
   sessions: Session[];
@@ -31,6 +26,7 @@ function Sidebar({
 }: SidebarProps) {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftTitle, setDraftTitle] = React.useState('');
+  const [menuSessionId, setMenuSessionId] = React.useState<string | null>(null);
 
   const startRename = (session: Session) => {
     setEditingId(session.id);
@@ -83,33 +79,56 @@ function Sidebar({
               {s.title}
             </button>
             <button
-              className="sidebar__item-action"
+              className="sidebar__item-menu"
               type="button"
-              onClick={() => startRename(s)}
+              onClick={() => setMenuSessionId((current) => (current === s.id ? null : s.id))}
             >
-              Rename
+              ⋯
             </button>
-            <button
-              className="sidebar__item-action"
-              type="button"
-              onClick={() => onToggleSessionArchived(s.id, !s.archivedAt)}
-            >
-              {s.archivedAt ? 'Restore' : 'Archive'}
-            </button>
-            <button
-              className="sidebar__item-action"
-              type="button"
-              onClick={() => onExportSession(s.id)}
-            >
-              Export
-            </button>
-            <button
-              className="sidebar__item-action sidebar__item-action--danger"
-              type="button"
-              onClick={() => onDeleteSession(s.id)}
-            >
-              Delete
-            </button>
+            {menuSessionId === s.id ? (
+              <div className="sidebar__item-menu-popover">
+                <button
+                  className="sidebar__item-menu-action"
+                  type="button"
+                  onClick={() => {
+                    startRename(s);
+                    setMenuSessionId(null);
+                  }}
+                >
+                  Rename
+                </button>
+                <button
+                  className="sidebar__item-menu-action"
+                  type="button"
+                  onClick={() => {
+                    onToggleSessionArchived(s.id, !s.archivedAt);
+                    setMenuSessionId(null);
+                  }}
+                >
+                  {s.archivedAt ? 'Restore' : 'Archive'}
+                </button>
+                <button
+                  className="sidebar__item-menu-action"
+                  type="button"
+                  onClick={() => {
+                    onExportSession(s.id);
+                    setMenuSessionId(null);
+                  }}
+                >
+                  Export
+                </button>
+                <button
+                  className="sidebar__item-menu-action sidebar__item-menu-action--danger"
+                  type="button"
+                  onClick={() => {
+                    onDeleteSession(s.id);
+                    setMenuSessionId(null);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            ) : null}
           </>
         )}
       </div>

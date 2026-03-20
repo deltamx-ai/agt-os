@@ -80,6 +80,7 @@
 }
 
 .sidebar__item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -127,6 +128,50 @@
   border-color: rgba(229, 62, 62, 0.35);
 }
 
+.sidebar__item-menu {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sidebar__item-menu-popover {
+  position: absolute;
+  top: calc(100% - 4px);
+  right: 12px;
+  z-index: 3;
+  min-width: 140px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar__item-menu-action {
+  border: none;
+  background: transparent;
+  color: var(--text-h);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sidebar__item-menu-action:hover {
+  background: var(--accent-bg);
+}
+
+.sidebar__item-menu-action--danger {
+  color: #c53030;
+}
+
 .sidebar__rename-input {
   width: 100%;
   border: 1px solid var(--border);
@@ -145,9 +190,44 @@
   min-width: 0;
 }
 
+.chat-header {
+  margin: 12px auto 0;
+  width: min(1240px, calc(100% - 32px));
+}
+
+.chat-header__eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+  opacity: 0.6;
+}
+
+.chat-header h1 {
+  margin: 4px 0 0;
+  font-size: 24px;
+  color: var(--text-h);
+}
+
+.chat-header p {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.chat-shell {
+  width: min(1240px, calc(100% - 32px));
+  margin: 12px auto 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
 .workbench-panel {
   margin: 12px auto 0;
-  width: min(920px, calc(100% - 32px));
+  width: min(1240px, calc(100% - 32px));
   border: 1px solid var(--border);
   border-radius: 16px;
   background: color-mix(in srgb, var(--bg) 95%, var(--accent-bg) 5%);
@@ -449,8 +529,9 @@
 }
 
 .tool-panel {
-  margin: 12px auto 0;
-  width: min(920px, calc(100% - 32px));
+  margin: 0;
+  width: 100%;
+  align-self: start;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: color-mix(in srgb, var(--bg) 92%, var(--code-bg) 8%);
@@ -570,9 +651,12 @@
 
 /* Message List */
 .message-list {
-  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 24px 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg) 98%, var(--accent-bg) 2%);
   display: flex;
   flex-direction: column;
   gap: 16px;
