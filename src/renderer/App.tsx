@@ -340,6 +340,19 @@ function App() {
     });
   }, [activeSessionId, refreshSessions]);
 
+  const handleExportSession = useCallback((sessionId: string) => {
+    ipc.invoke('session:export', sessionId).catch((error: Error) => {
+      setMessages((msgs) => [
+        ...msgs,
+        {
+          id: crypto.randomUUID(),
+          role: 'ai',
+          content: `Error: ${error.message}`,
+        },
+      ]);
+    });
+  }, []);
+
   const handleApplyChange = useCallback((changeId: string) => {
     if (!activeSessionId) return;
     ipc.invoke('workbench:apply-change', { sessionId: activeSessionId, changeId }).then((snapshot: WorkbenchSnapshot) => {
@@ -394,6 +407,7 @@ function App() {
         onRenameSession={handleRenameSession}
         onToggleSessionArchived={handleToggleSessionArchived}
         onDeleteSession={handleDeleteSession}
+        onExportSession={handleExportSession}
       />
       <main className="chat-main">
         <WorkbenchPanel

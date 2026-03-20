@@ -15,6 +15,7 @@ interface SidebarProps {
   onRenameSession: (id: string, title: string) => void;
   onToggleSessionArchived: (id: string, archived: boolean) => void;
   onDeleteSession: (id: string) => void;
+  onExportSession: (id: string) => void;
 }
 
 function Sidebar({
@@ -26,6 +27,7 @@ function Sidebar({
   onRenameSession,
   onToggleSessionArchived,
   onDeleteSession,
+  onExportSession,
 }: SidebarProps) {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draftTitle, setDraftTitle] = React.useState('');
@@ -93,6 +95,13 @@ function Sidebar({
               onClick={() => onToggleSessionArchived(s.id, !s.archivedAt)}
             >
               {s.archivedAt ? 'Restore' : 'Archive'}
+            </button>
+            <button
+              className="sidebar__item-action"
+              type="button"
+              onClick={() => onExportSession(s.id)}
+            >
+              Export
             </button>
             <button
               className="sidebar__item-action sidebar__item-action--danger"

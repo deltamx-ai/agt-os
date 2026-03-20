@@ -312,6 +312,34 @@ app.whenReady().then(async () => {
     return true;
   });
 
+  ipcMain.handle('session:export', async (_event, sessionId: string) => {
+    const db = getDb();
+    const session = db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+    if (!session) {
+      throw new Error('Session not found');
+    }
+
+    const saveResult = await dialog.showSaveDialog({
+      title: 'Export Session Record',
+      defaultPath: `${session.title.replace(/[^\w.-]+/g, '-').toLowerCase() || 'session'}.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+    });
+
+    if (saveResult.canceled || !saveResult.filePath) {
+      return null;
+    }
+
+    const payload = {
+      session,
+      messages: db.select().from(messages).where(eq(messages.sessionId, sessionId)).orderBy(messages.createdAt).all(),
+      traceLogs: db.select().from(traceLogs).where(eq(traceLogs.sessionId, sessionId)).orderBy(traceLogs.createdAt).all(),
+      workbench: getWorkbenchSnapshot(sessionId),
+    };
+
+    fs.writeFileSync(saveResult.filePath, JSON.stringify(payload, null, 2), 'utf-8');
+    return { filePath: saveResult.filePath };
+  });
+
   ipcMain.handle('session:messages', (_event, sessionId: string) => {
     const db = getDb();
     return db
