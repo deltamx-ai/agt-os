@@ -5,6 +5,9 @@ import { getDb } from './db';
 import { approvalLogs, toolPermissions } from '../shared/schema';
 
 const WORKSPACE_ROOT = process.cwd();
+const sessionApprovals = new Set<string>();
+
+type ApprovalDecision = 'denied' | 'allow_once' | 'allow_session' | 'allow_always';
 
 function resolveWorkspacePath(targetPath: string) {
   const resolved = path.resolve(WORKSPACE_ROOT, targetPath || '.');
@@ -50,10 +53,14 @@ export function ensureDefaultToolPermissions() {
   }
 }
 
+function getSessionApprovalKey(toolName: string, allowedPath: string) {
+  return `${toolName}:${allowedPath}`;
+}
+
 async function requestToolApproval(toolName: string, targetPath: string) {
   const result = await dialog.showMessageBox({
     type: 'warning',
-    buttons: ['Deny', 'Allow Once'],
+    buttons: ['Deny', 'Allow Once', 'Allow for Session', 'Always Allow'],
     defaultId: 1,
     cancelId: 0,
     title: 'Tool Approval Required',
@@ -62,10 +69,19 @@ async function requestToolApproval(toolName: string, targetPath: string) {
     noLink: true,
   });
 
-  return result.response === 1;
+  switch (result.response) {
+    case 1:
+      return 'allow_once' as const;
+    case 2:
+      return 'allow_session' as const;
+    case 3:
+      return 'allow_always' as const;
+    default:
+      return 'denied' as const;
+  }
 }
 
-function logApprovalDecision(toolName: string, targetPath: string, decision: 'allowed' | 'denied') {
+function logApprovalDecision(toolName: string, targetPath: string, decision: ApprovalDecision) {
   const db = getDb();
   db.insert(approvalLogs).values({
     id: crypto.randomUUID(),
@@ -89,7 +105,8 @@ export async function assertToolPathAccess(toolName: string, targetPath: string)
   }
 
   const requestedPath = resolveWorkspacePath(targetPath);
-  const allowedRoot = resolveWorkspacePath(permission.allowedPath || '.');
+  const allowedPath = permission.allowedPath || '.';
+  const allowedRoot = resolveWorkspacePath(allowedPath);
   const relative = path.relative(allowedRoot, requestedPath);
 
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -97,17 +114,36 @@ export async function assertToolPathAccess(toolName: string, targetPath: string)
   }
 
   if (permission.requiresApproval) {
-    const approved = await requestToolApproval(toolName, targetPath);
-    if (!approved) {
-      logApprovalDecision(toolName, targetPath, 'denied');
+    const sessionApprovalKey = getSessionApprovalKey(toolName, allowedPath);
+
+    if (sessionApprovals.has(sessionApprovalKey)) {
+      return {
+        resolvedPath: requestedPath,
+        approval: 'allow_session' as const,
+      };
+    }
+
+    const decision = await requestToolApproval(toolName, targetPath);
+    logApprovalDecision(toolName, targetPath, decision);
+
+    if (decision === 'denied') {
       throw new Error(`Tool "${toolName}" was denied approval for path "${targetPath || '.'}"`);
     }
 
-    logApprovalDecision(toolName, targetPath, 'allowed');
+    if (decision === 'allow_session') {
+      sessionApprovals.add(sessionApprovalKey);
+    }
+
+    if (decision === 'allow_always') {
+      updateToolPermission(toolName, {
+        allowedPath,
+        requiresApproval: false,
+      });
+    }
 
     return {
       resolvedPath: requestedPath,
-      approval: 'granted' as const,
+      approval: decision,
     };
   }
 
