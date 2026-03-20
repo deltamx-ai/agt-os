@@ -14,6 +14,28 @@ interface RunnerRequest {
   input: unknown;
 }
 
+interface RunnerResultMessage {
+  type: 'result';
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+}
+
+interface ToolCallMessage {
+  type: 'tool-call';
+  requestId: string;
+  toolName: string;
+  input: unknown;
+}
+
+interface ToolResponseMessage {
+  type: 'tool-response';
+  requestId: string;
+  ok: boolean;
+  result?: unknown;
+  error?: string;
+}
+
 const READ_ONLY_FS_METHODS = [
   'accessSync',
   'createReadStream',
@@ -85,6 +107,34 @@ function hardenRuntime() {
   }
 }
 
+const pendingToolCalls = new Map<
+  string,
+  {
+    resolve: (result: unknown) => void;
+    reject: (error: Error) => void;
+  }
+>();
+
+function requestHostTool(toolName: string, input: unknown) {
+  return new Promise<unknown>((resolve, reject) => {
+    const requestId = crypto.randomUUID();
+    pendingToolCalls.set(requestId, { resolve, reject });
+
+    if (!process.send) {
+      pendingToolCalls.delete(requestId);
+      reject(new Error('Host tool proxy is unavailable'));
+      return;
+    }
+
+    process.send({
+      type: 'tool-call',
+      requestId,
+      toolName,
+      input,
+    } satisfies ToolCallMessage);
+  });
+}
+
 async function runPlugin(request: RunnerRequest) {
   hardenRuntime();
   const moduleUrl = `${pathToFileURL(request.pluginEntry).href}?t=${Date.now()}`;
@@ -95,21 +145,53 @@ async function runPlugin(request: RunnerRequest) {
     throw new Error('Plugin entry does not export an execute function');
   }
 
-  return execute(request.input);
+  return execute(request.input, {
+    host: {
+      callTool: requestHostTool,
+    },
+    tools: {
+      searchWorkspace: (input: unknown) => requestHostTool('search_workspace', input),
+      readWorkspace: (input: unknown) => requestHostTool('read_workspace', input),
+      editWorkspace: (input: unknown) => requestHostTool('edit_workspace', input),
+      verifyWorkspace: (input: unknown) => requestHostTool('verify_workspace', input),
+    },
+  });
 }
 
-process.once('message', async (message: RunnerRequest) => {
+process.on('message', async (message: RunnerRequest | ToolResponseMessage) => {
+  if ('type' in message && message.type === 'tool-response') {
+    const pending = pendingToolCalls.get(message.requestId);
+    if (!pending) {
+      return;
+    }
+
+    pendingToolCalls.delete(message.requestId);
+
+    if (message.ok) {
+      pending.resolve(message.result);
+      return;
+    }
+
+    pending.reject(new Error(message.error || 'Host tool request failed'));
+    return;
+  }
+
   try {
     const result = await runPlugin(message);
     if (process.send) {
-      process.send({ ok: true, result });
+      process.send({
+        type: 'result',
+        ok: true,
+        result,
+      } satisfies RunnerResultMessage);
     }
   } catch (error: unknown) {
     if (process.send) {
       process.send({
+        type: 'result',
         ok: false,
         error: error instanceof Error ? error.message : String(error),
-      });
+      } satisfies RunnerResultMessage);
     }
   } finally {
     process.exit(0);

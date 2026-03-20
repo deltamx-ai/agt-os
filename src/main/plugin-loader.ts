@@ -46,14 +46,26 @@ interface PluginModuleInfo {
   source: string;
 }
 
+type HostToolExecutor = (toolName: string, input: unknown) => Promise<unknown>;
+
+type PluginRunnerMessage =
+  | { type: 'result'; ok: true; result: unknown }
+  | { type: 'result'; ok: false; error?: string }
+  | { type: 'tool-call'; requestId: string; toolName: string; input: unknown };
+
 export class PluginLoader {
   private pluginsPath: string;
   private tools: StructuredTool[] = [];
   private toolDefinitions: ToolDefinition[] = [];
   private pluginRecords: PluginRecord[] = [];
+  private hostToolExecutor?: HostToolExecutor;
 
   constructor(pluginsPath: string) {
     this.pluginsPath = pluginsPath;
+  }
+
+  setHostToolExecutor(executor: HostToolExecutor) {
+    this.hostToolExecutor = executor;
   }
 
   private validatePluginPackage(sourceDir: string) {
@@ -287,7 +299,37 @@ export class PluginLoader {
         reject(new Error('Plugin execution timed out'));
       }, PLUGIN_TIMEOUT_MS);
 
-      child.once('message', (message: { ok?: boolean; result?: unknown; error?: string }) => {
+      child.on('message', async (message: PluginRunnerMessage) => {
+        if (message.type === 'tool-call') {
+          if (!this.hostToolExecutor) {
+            child.send({
+              type: 'tool-response',
+              requestId: message.requestId,
+              ok: false,
+              error: 'Host tool executor is not configured',
+            });
+            return;
+          }
+
+          try {
+            const result = await this.hostToolExecutor(message.toolName, message.input);
+            child.send({
+              type: 'tool-response',
+              requestId: message.requestId,
+              ok: true,
+              result,
+            });
+          } catch (error) {
+            child.send({
+              type: 'tool-response',
+              requestId: message.requestId,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+          return;
+        }
+
         clearTimeout(timer);
         cleanup();
 

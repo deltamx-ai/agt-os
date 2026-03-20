@@ -23,6 +23,7 @@ let pluginReloadTimer: NodeJS.Timeout | null = null;
 const pluginsPath = join(app.getPath('userData'), 'plugins');
 const loader = new PluginLoader(pluginsPath);
 const builtinTools = createBuiltinTools();
+const builtinToolMap = new Map(builtinTools.map((tool) => [tool.name, tool]));
 
 function getAvailableTools() {
   return [...builtinTools, ...loader.getTools()];
@@ -116,6 +117,14 @@ async function createSettingsWindow() {
 app.whenReady().then(async () => {
   initDatabase();
   ensureDefaultToolPermissions();
+  loader.setHostToolExecutor(async (toolName, input) => {
+    const tool = builtinToolMap.get(toolName);
+    if (!tool) {
+      throw new Error(`Unsupported host tool "${toolName}"`);
+    }
+
+    return tool.invoke(input as never);
+  });
   await loader.loadPlugins();
   startPluginWatcher();
   createWindow();
