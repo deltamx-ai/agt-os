@@ -5,7 +5,11 @@ import { eq, desc } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
 import { PluginLoader } from './plugin-loader';
 import { createBuiltinTools } from './builtin-tools';
-import { ensureDefaultToolPermissions } from './tool-permissions';
+import {
+  ensureDefaultToolPermissions,
+  listToolPermissions,
+  updateToolPermission,
+} from './tool-permissions';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
 import { sessions, messages } from '../shared/schema';
@@ -132,6 +136,14 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('settings:open', () => {
     return createSettingsWindow();
+  });
+
+  ipcMain.handle('tool-permissions:list', () => {
+    return listToolPermissions();
+  });
+
+  ipcMain.handle('tool-permissions:update', (_event, { toolName, allowedPath, requiresApproval }) => {
+    return updateToolPermission(toolName, { allowedPath, requiresApproval });
   });
 
   // Provider management

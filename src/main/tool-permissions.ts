@@ -68,3 +68,40 @@ export function assertToolPathAccess(toolName: string, targetPath: string) {
 
   return requestedPath;
 }
+
+export function listToolPermissions() {
+  const db = getDb();
+  return db.select().from(toolPermissions).all();
+}
+
+export function updateToolPermission(toolName: string, data: {
+  allowedPath: string;
+  requiresApproval: boolean;
+}) {
+  const db = getDb();
+  const existing = db
+    .select()
+    .from(toolPermissions)
+    .where(eq(toolPermissions.toolName, toolName))
+    .get();
+
+  if (!existing) {
+    throw new Error(`No permission policy configured for tool "${toolName}"`);
+  }
+
+  resolveWorkspacePath(data.allowedPath || '.');
+
+  db.update(toolPermissions)
+    .set({
+      allowedPath: data.allowedPath || '.',
+      requiresApproval: data.requiresApproval,
+    })
+    .where(eq(toolPermissions.toolName, toolName))
+    .run();
+
+  return db
+    .select()
+    .from(toolPermissions)
+    .where(eq(toolPermissions.toolName, toolName))
+    .get();
+}

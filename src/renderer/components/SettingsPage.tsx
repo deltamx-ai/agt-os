@@ -15,7 +15,14 @@ interface ToolDefinition {
   description?: string;
 }
 
-type SettingsTab = 'provider' | 'tools';
+interface ToolPermission {
+  id: string;
+  toolName: string;
+  allowedPath?: string | null;
+  requiresApproval?: boolean | null;
+}
+
+type SettingsTab = 'provider' | 'tools' | 'permissions';
 
 function SettingsPage() {
   const [activeTab, setActiveTab] = React.useState<SettingsTab>('provider');
@@ -24,6 +31,15 @@ function SettingsPage() {
   const [toolsLoading, setToolsLoading] = React.useState(false);
   const [toolsRefreshing, setToolsRefreshing] = React.useState(false);
   const [toolsError, setToolsError] = React.useState('');
+  const [permissions, setPermissions] = React.useState<ToolPermission[]>([]);
+  const [permissionDrafts, setPermissionDrafts] = React.useState<Record<string, {
+    allowedPath: string;
+    requiresApproval: boolean;
+  }>>({});
+  const [permissionsLoading, setPermissionsLoading] = React.useState(false);
+  const [permissionsSaving, setPermissionsSaving] = React.useState<Record<string, boolean>>({});
+  const [permissionsError, setPermissionsError] = React.useState('');
+  const [permissionsNotice, setPermissionsNotice] = React.useState('');
 
   const loadTools = React.useCallback(async (mode: 'load' | 'refresh' = 'load') => {
     if (mode === 'refresh') {
@@ -72,6 +88,76 @@ function SettingsPage() {
     };
   }, []);
 
+  const loadPermissions = React.useCallback(async () => {
+    setPermissionsLoading(true);
+    setPermissionsError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const nextPermissions = await window.electron.ipcRenderer.invoke('tool-permissions:list');
+      setPermissions(nextPermissions);
+      setPermissionDrafts(
+        Object.fromEntries(
+          nextPermissions.map((permission: ToolPermission) => [
+            permission.toolName,
+            {
+              allowedPath: permission.allowedPath || '.',
+              requiresApproval: Boolean(permission.requiresApproval),
+            },
+          ])
+        )
+      );
+    } catch (error: unknown) {
+      setPermissionsError(error instanceof Error ? error.message : 'Failed to load permissions');
+    } finally {
+      setPermissionsLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (activeTab !== 'permissions') return;
+    loadPermissions();
+  }, [activeTab, loadPermissions]);
+
+  const updatePermissionDraft = (toolName: string, nextDraft: {
+    allowedPath: string;
+    requiresApproval: boolean;
+  }) => {
+    setPermissionDrafts((current) => ({
+      ...current,
+      [toolName]: nextDraft,
+    }));
+  };
+
+  const handleSavePermission = async (toolName: string) => {
+    const draft = permissionDrafts[toolName];
+    if (!draft) return;
+
+    setPermissionsSaving((current) => ({ ...current, [toolName]: true }));
+    setPermissionsError('');
+    setPermissionsNotice('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const updated = await window.electron.ipcRenderer.invoke('tool-permissions:update', {
+        toolName,
+        allowedPath: draft.allowedPath,
+        requiresApproval: draft.requiresApproval,
+      });
+
+      setPermissions((current) =>
+        current.map((permission) =>
+          permission.toolName === toolName ? updated : permission
+        )
+      );
+      setPermissionsNotice(`Saved permission policy for ${toolName}.`);
+    } catch (error: unknown) {
+      setPermissionsError(error instanceof Error ? error.message : 'Failed to save permission');
+    } finally {
+      setPermissionsSaving((current) => ({ ...current, [toolName]: false }));
+    }
+  };
+
   return (
     <div className="settings-page">
       <div className="settings-page__header">
@@ -96,6 +182,13 @@ function SettingsPage() {
             onClick={() => setActiveTab('tools')}
           >
             Tools / Plugins
+          </button>
+          <button
+            className={`settings-nav__item ${activeTab === 'permissions' ? 'settings-nav__item--active' : ''}`}
+            type="button"
+            onClick={() => setActiveTab('permissions')}
+          >
+            Permissions
           </button>
         </aside>
 
@@ -150,6 +243,96 @@ function SettingsPage() {
                           <p>{tool.description || 'No description provided.'}</p>
                         </article>
                       ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {activeTab === 'permissions' && (
+            <div className="settings-tools">
+              <div className="settings-placeholder">
+                <div className="settings-placeholder__top">
+                  <div>
+                    <div className="settings-placeholder__eyebrow">Permissions</div>
+                    <h2>Tool permission policies</h2>
+                    <p>
+                      Control which workspace paths a tool can access and whether it should be
+                      blocked pending approval.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="tool-registry">
+                {permissionsLoading ? (
+                  <div className="tool-registry__empty">Loading permission policies...</div>
+                ) : permissionsError ? (
+                  <div className="tool-registry__empty tool-registry__empty--error">
+                    {permissionsError}
+                  </div>
+                ) : permissions.length === 0 ? (
+                  <div className="tool-registry__empty">No tool permissions configured.</div>
+                ) : (
+                  <>
+                    {permissionsNotice && (
+                      <div className="tool-registry__notice">{permissionsNotice}</div>
+                    )}
+                    <div className="permission-list">
+                      {permissions.map((permission) => {
+                        const draft = permissionDrafts[permission.toolName] || {
+                          allowedPath: permission.allowedPath || '.',
+                          requiresApproval: Boolean(permission.requiresApproval),
+                        };
+
+                        return (
+                          <article className="permission-card" key={permission.id}>
+                            <div className="permission-card__top">
+                              <div>
+                                <h3>{permission.toolName}</h3>
+                                <p>Current workspace scope for this tool.</p>
+                              </div>
+                              <button
+                                className="settings-placeholder__action"
+                                type="button"
+                                onClick={() => handleSavePermission(permission.toolName)}
+                                disabled={Boolean(permissionsSaving[permission.toolName])}
+                              >
+                                {permissionsSaving[permission.toolName] ? 'Saving...' : 'Save'}
+                              </button>
+                            </div>
+
+                            <label className="permission-card__field">
+                              Allowed Path
+                              <input
+                                type="text"
+                                value={draft.allowedPath}
+                                onChange={(event) =>
+                                  updatePermissionDraft(permission.toolName, {
+                                    ...draft,
+                                    allowedPath: event.target.value,
+                                  })
+                                }
+                                placeholder="."
+                              />
+                            </label>
+
+                            <label className="permission-card__checkbox">
+                              <input
+                                type="checkbox"
+                                checked={draft.requiresApproval}
+                                onChange={(event) =>
+                                  updatePermissionDraft(permission.toolName, {
+                                    ...draft,
+                                    requiresApproval: event.target.checked,
+                                  })
+                                }
+                              />
+                              <span>Require approval before this tool can access files</span>
+                            </label>
+                          </article>
+                        );
+                      })}
                     </div>
                   </>
                 )}
