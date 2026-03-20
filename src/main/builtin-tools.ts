@@ -12,6 +12,15 @@ const MAX_FILE_SIZE = 64 * 1024;
 const MAX_SEARCH_RESULTS = 20;
 const VERIFY_TIMEOUT_MS = 60_000;
 
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  source: string;
+  type: 'builtin' | 'plugin';
+  status: 'loaded' | 'error';
+  error?: string;
+}
+
 function toWorkspaceRelative(targetPath: string) {
   const relative = path.relative(WORKSPACE_ROOT, targetPath);
   return relative || '.';
@@ -278,4 +287,37 @@ export function createBuiltinTools(): StructuredTool[] {
   );
 
   return [searchWorkspace, readWorkspace, editWorkspace, verifyWorkspace];
+}
+
+export function getBuiltinToolDefinitions(): ToolDefinition[] {
+  return [
+    {
+      name: 'search_workspace',
+      description: 'Search text across workspace files and return matching paths and lines.',
+      source: 'builtin:search',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'read_workspace',
+      description: 'Read a workspace file or inspect a directory tree.',
+      source: 'builtin:read',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'edit_workspace',
+      description: 'Create or edit a workspace file by overwrite, append, or find/replace.',
+      source: 'builtin:edit',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'verify_workspace',
+      description: 'Run a workspace verification command such as build, lint, or test.',
+      source: 'builtin:verify',
+      type: 'builtin',
+      status: 'loaded',
+    },
+  ];
 }

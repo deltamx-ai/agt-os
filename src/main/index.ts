@@ -4,7 +4,7 @@ import { join } from 'path';
 import { eq, desc } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
 import { PluginLoader } from './plugin-loader';
-import { createBuiltinTools } from './builtin-tools';
+import { createBuiltinTools, getBuiltinToolDefinitions } from './builtin-tools';
 import {
   ensureDefaultToolPermissions,
   listToolPermissions,
@@ -28,10 +28,7 @@ function getAvailableTools() {
 }
 
 function serializeTools() {
-  return getAvailableTools().map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-  }));
+  return [...getBuiltinToolDefinitions(), ...loader.getToolDefinitions()];
 }
 
 function notifyToolsUpdated() {

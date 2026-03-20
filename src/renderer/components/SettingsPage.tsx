@@ -13,6 +13,10 @@ interface Provider {
 interface ToolDefinition {
   name: string;
   description?: string;
+  source?: string;
+  type?: 'builtin' | 'plugin';
+  status?: 'loaded' | 'error';
+  error?: string;
 }
 
 interface ToolPermission {
@@ -237,10 +241,23 @@ function SettingsPage() {
                       {tools.map((tool) => (
                         <article className="tool-registry__item" key={tool.name}>
                           <div className="tool-registry__item-top">
-                            <h3>{tool.name}</h3>
-                            <span className="tool-registry__badge">loaded</span>
+                            <div className="tool-registry__title">
+                              <h3>{tool.name}</h3>
+                              <div className="tool-registry__meta">
+                                <span className="tool-registry__source">
+                                  {tool.type === 'builtin' ? 'builtin' : 'plugin'}
+                                </span>
+                                {tool.source ? <span>{tool.source}</span> : null}
+                              </div>
+                            </div>
+                            <span className={`tool-registry__badge ${tool.status === 'error' ? 'tool-registry__badge--error' : ''}`}>
+                              {tool.status || 'loaded'}
+                            </span>
                           </div>
                           <p>{tool.description || 'No description provided.'}</p>
+                          {tool.error ? (
+                            <div className="tool-registry__error">{tool.error}</div>
+                          ) : null}
                         </article>
                       ))}
                     </div>
