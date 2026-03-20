@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'path';
 import { eq, desc } from 'drizzle-orm';
@@ -9,6 +10,8 @@ import { sessions, messages } from '../shared/schema';
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
+let pluginsWatcher: fs.FSWatcher | null = null;
+let pluginReloadTimer: NodeJS.Timeout | null = null;
 
 const pluginsPath = join(app.getPath('userData'), 'plugins');
 const loader = new PluginLoader(pluginsPath);
@@ -18,6 +21,35 @@ function serializeTools() {
     name: tool.name,
     description: tool.description,
   }));
+}
+
+function notifyToolsUpdated() {
+  settingsWindow?.webContents.send('plugins:updated', serializeTools());
+}
+
+function schedulePluginReload() {
+  if (pluginReloadTimer) {
+    clearTimeout(pluginReloadTimer);
+  }
+
+  pluginReloadTimer = setTimeout(async () => {
+    try {
+      await loader.loadPlugins();
+      notifyToolsUpdated();
+    } catch (error) {
+      console.error('Failed to reload plugins after filesystem change:', error);
+    } finally {
+      pluginReloadTimer = null;
+    }
+  }, 150);
+}
+
+function startPluginWatcher() {
+  if (pluginsWatcher) return;
+
+  pluginsWatcher = fs.watch(pluginsPath, () => {
+    schedulePluginReload();
+  });
 }
 
 async function createWindow() {
@@ -75,6 +107,7 @@ async function createSettingsWindow() {
 app.whenReady().then(async () => {
   initDatabase();
   await loader.loadPlugins();
+  startPluginWatcher();
   createWindow();
 
   // Tool listing
@@ -84,7 +117,9 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('plugins:refresh', async () => {
     await loader.loadPlugins();
-    return serializeTools();
+    const tools = serializeTools();
+    notifyToolsUpdated();
+    return tools;
   });
 
   ipcMain.handle('settings:open', () => {
@@ -147,4 +182,16 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  if (pluginReloadTimer) {
+    clearTimeout(pluginReloadTimer);
+    pluginReloadTimer = null;
+  }
+
+  if (pluginsWatcher) {
+    pluginsWatcher.close();
+    pluginsWatcher = null;
+  }
 });

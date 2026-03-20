@@ -55,6 +55,23 @@ function SettingsPage() {
     loadTools();
   }, [activeTab, loadTools]);
 
+  React.useEffect(() => {
+    const onPluginsUpdated = (nextTools: ToolDefinition[]) => {
+      setTools(nextTools);
+      setToolsLoading(false);
+      setToolsRefreshing(false);
+      setToolsError('');
+    };
+
+    // @ts-expect-error electron exposed via preload
+    window.electron.ipcRenderer.on('plugins:updated', onPluginsUpdated);
+
+    return () => {
+      // @ts-expect-error electron exposed via preload
+      window.electron.ipcRenderer.removeListener('plugins:updated', onPluginsUpdated);
+    };
+  }, []);
+
   return (
     <div className="settings-page">
       <div className="settings-page__header">
