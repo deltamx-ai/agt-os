@@ -161,7 +161,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('plugins:import-local', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Import Local Plugin Package',
-      properties: ['openDirectory'],
+      properties: ['openDirectory', 'openFile'],
+      filters: [
+        {
+          name: 'Plugin Packages',
+          extensions: ['tgz', 'gz'],
+        },
+      ],
     });
 
     if (result.canceled || result.filePaths.length === 0) {

@@ -344,7 +344,7 @@ function SettingsPage() {
                     <h2>Loaded tools</h2>
                     <p>
                       This page shows the tools currently loaded by the app. Plugin lifecycle
-                      actions beyond refresh will be added next.
+                      actions and local package imports are managed here.
                     </p>
                   </div>
                   <button
@@ -360,7 +360,7 @@ function SettingsPage() {
                     type="button"
                     onClick={handleImportPlugin}
                   >
-                    Import Local Plugin
+                    Import Plugin Package
                   </button>
                 </div>
               </div>

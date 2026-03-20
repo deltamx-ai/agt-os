@@ -1,6 +1,8 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fork } from 'child_process';
+import { execFileSync } from 'child_process';
 import { pathToFileURL } from 'url';
 import { tool, StructuredTool } from "@langchain/core/tools";
 import { z } from "zod";
@@ -40,6 +42,105 @@ export class PluginLoader {
 
   constructor(pluginsPath: string) {
     this.pluginsPath = pluginsPath;
+  }
+
+  private validatePluginPackage(sourceDir: string) {
+    if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
+      throw new Error('Plugin source must be a directory');
+    }
+
+    const packageJsonPath = path.join(sourceDir, 'package.json');
+    if (!fs.existsSync(packageJsonPath)) {
+      throw new Error('Selected source does not contain a package.json');
+    }
+
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')) as {
+      name?: string;
+      ['agt-os-plugin']?: string | { entry?: string };
+    };
+
+    if (!packageJson['agt-os-plugin']) {
+      throw new Error('Selected package is not an agt-os plugin');
+    }
+
+    return packageJson;
+  }
+
+  private resolveTargetDir(packageName: string, fallbackName: string) {
+    const safeName = (packageName || fallbackName)
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const targetDir = path.join(this.pluginsPath, safeName);
+
+    if (fs.existsSync(targetDir)) {
+      throw new Error(`Plugin "${safeName}" already exists in the plugins directory`);
+    }
+
+    return targetDir;
+  }
+
+  private findExtractedPackageRoot(rootDir: string) {
+    const directPackageJson = path.join(rootDir, 'package.json');
+    if (fs.existsSync(directPackageJson)) {
+      return rootDir;
+    }
+
+    const npmPackDir = path.join(rootDir, 'package');
+    if (fs.existsSync(path.join(npmPackDir, 'package.json'))) {
+      return npmPackDir;
+    }
+
+    const firstLevelDirs = fs
+      .readdirSync(rootDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join(rootDir, entry.name));
+
+    const packageRoot = firstLevelDirs.find((dir) => fs.existsSync(path.join(dir, 'package.json')));
+    if (packageRoot) {
+      return packageRoot;
+    }
+
+    throw new Error('Archive does not contain a plugin package.json');
+  }
+
+  private importArchivePackage(archivePath: string) {
+    const listedEntries = execFileSync('tar', ['-tzf', archivePath], { encoding: 'utf-8' })
+      .split('\n')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+
+    if (listedEntries.length === 0) {
+      throw new Error('Plugin archive is empty');
+    }
+
+    for (const entry of listedEntries) {
+      if (path.isAbsolute(entry)) {
+        throw new Error('Plugin archive contains absolute paths');
+      }
+
+      const segments = entry.split('/').filter(Boolean);
+      if (segments.includes('..')) {
+        throw new Error('Plugin archive contains invalid relative paths');
+      }
+    }
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-os-plugin-'));
+
+    try {
+      execFileSync('tar', ['-xzf', archivePath, '-C', tempDir], { stdio: 'ignore' });
+
+      const packageRoot = this.findExtractedPackageRoot(tempDir);
+      const packageJson = this.validatePluginPackage(packageRoot);
+      const fallbackName = path.basename(archivePath).replace(/\.tar\.gz$|\.tgz$/i, '');
+      const targetDir = this.resolveTargetDir(packageJson.name || '', fallbackName);
+
+      fs.mkdirSync(this.pluginsPath, { recursive: true });
+      fs.cpSync(packageRoot, targetDir, { recursive: true });
+
+      return targetDir;
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   }
 
   private getStatePath() {
@@ -256,36 +357,25 @@ export class PluginLoader {
     }
   }
 
-  importLocalPackage(sourceDir: string) {
-    if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
-      throw new Error('Plugin source must be a directory');
+  importLocalPackage(sourcePath: string) {
+    if (!fs.existsSync(sourcePath)) {
+      throw new Error('Plugin source does not exist');
     }
 
-    const packageJsonPath = path.join(sourceDir, 'package.json');
-    if (!fs.existsSync(packageJsonPath)) {
-      throw new Error('Selected directory does not contain a package.json');
+    const stats = fs.statSync(sourcePath);
+    if (stats.isFile()) {
+      if (!sourcePath.endsWith('.tgz') && !sourcePath.endsWith('.tar.gz')) {
+        throw new Error('Plugin archive must use a .tgz or .tar.gz extension');
+      }
+
+      return this.importArchivePackage(sourcePath);
     }
 
-    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')) as {
-      name?: string;
-      ['agt-os-plugin']?: string | { entry?: string };
-    };
-
-    if (!packageJson['agt-os-plugin']) {
-      throw new Error('Selected package is not an agt-os plugin');
-    }
-
-    const safeName = (packageJson.name || path.basename(sourceDir))
-      .replace(/[^\w.-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    const targetDir = path.join(this.pluginsPath, safeName);
-
-    if (fs.existsSync(targetDir)) {
-      throw new Error(`Plugin "${safeName}" already exists in the plugins directory`);
-    }
+    const packageJson = this.validatePluginPackage(sourcePath);
+    const targetDir = this.resolveTargetDir(packageJson.name || '', path.basename(sourcePath));
 
     fs.mkdirSync(this.pluginsPath, { recursive: true });
-    fs.cpSync(sourceDir, targetDir, { recursive: true });
+    fs.cpSync(sourcePath, targetDir, { recursive: true });
 
     return targetDir;
   }
