@@ -10,6 +10,7 @@ import type { ToolDefinition } from './builtin-tools';
 
 const PLUGIN_TIMEOUT_MS = 15_000;
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/i;
+const PLUGIN_RESULT_MAX_BYTES = 128 * 1024;
 
 export interface PluginRecord {
   id: string;
@@ -269,19 +270,33 @@ export class PluginLoader {
       const child = fork(this.getRunnerPath(), {
         cwd: path.dirname(entryPath),
         env: {},
+        execArgv: [],
+        serialization: 'json',
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+        windowsHide: true,
       });
 
+      const cleanup = () => {
+        if (!child.killed) {
+          child.kill('SIGKILL');
+        }
+      };
+
       const timer = setTimeout(() => {
-        child.kill();
+        cleanup();
         reject(new Error('Plugin execution timed out'));
       }, PLUGIN_TIMEOUT_MS);
 
       child.once('message', (message: { ok?: boolean; result?: unknown; error?: string }) => {
         clearTimeout(timer);
-        child.kill();
+        cleanup();
 
         if (message.ok) {
+          const resultText = JSON.stringify(message.result);
+          if (resultText && Buffer.byteLength(resultText, 'utf-8') > PLUGIN_RESULT_MAX_BYTES) {
+            reject(new Error('Plugin execution result exceeded size limit'));
+            return;
+          }
           resolve(message.result);
           return;
         }
@@ -291,7 +306,7 @@ export class PluginLoader {
 
       child.once('error', (error) => {
         clearTimeout(timer);
-        child.kill();
+        cleanup();
         reject(error);
       });
 
