@@ -73,14 +73,14 @@ function detectVerifyCommand(action: 'build' | 'lint' | 'test') {
 export function createBuiltinTools(): StructuredTool[] {
   const searchWorkspace = tool(
     async ({ query, targetPath }) => {
-      const resolvedPath = await assertToolPathAccess('search_workspace', targetPath);
+      const access = await assertToolPathAccess('search_workspace', targetPath);
       const files: string[] = [];
-      const stats = fs.statSync(resolvedPath);
+      const stats = fs.statSync(access.resolvedPath);
 
       if (stats.isDirectory()) {
-        collectFiles(resolvedPath, files);
-      } else if (stats.isFile() && isTextFile(resolvedPath)) {
-        files.push(resolvedPath);
+        collectFiles(access.resolvedPath, files);
+      } else if (stats.isFile() && isTextFile(access.resolvedPath)) {
+        files.push(access.resolvedPath);
       }
 
       const normalizedQuery = query.toLowerCase();
@@ -109,8 +109,9 @@ export function createBuiltinTools(): StructuredTool[] {
 
       return JSON.stringify({
         tool: 'search_workspace',
+        approval: access.approval,
         query,
-        searchedPath: toWorkspaceRelative(resolvedPath),
+        searchedPath: toWorkspaceRelative(access.resolvedPath),
         results: matches,
       });
     },
@@ -126,24 +127,26 @@ export function createBuiltinTools(): StructuredTool[] {
 
   const readWorkspace = tool(
     async ({ targetPath, depth }) => {
-      const resolvedPath = await assertToolPathAccess('read_workspace', targetPath);
-      const stats = fs.statSync(resolvedPath);
+      const access = await assertToolPathAccess('read_workspace', targetPath);
+      const stats = fs.statSync(access.resolvedPath);
 
       if (stats.isFile()) {
         if (stats.size > MAX_FILE_SIZE) {
           return JSON.stringify({
             tool: 'read_workspace',
-            path: toWorkspaceRelative(resolvedPath),
+            approval: access.approval,
+            path: toWorkspaceRelative(access.resolvedPath),
             type: 'file',
             size: stats.size,
             preview: 'File is too large to preview safely.',
           });
         }
 
-        const content = fs.readFileSync(resolvedPath, 'utf-8');
+        const content = fs.readFileSync(access.resolvedPath, 'utf-8');
         return JSON.stringify({
           tool: 'read_workspace',
-          path: toWorkspaceRelative(resolvedPath),
+          approval: access.approval,
+          path: toWorkspaceRelative(access.resolvedPath),
           type: 'file',
           size: stats.size,
           content,
@@ -180,9 +183,10 @@ export function createBuiltinTools(): StructuredTool[] {
 
       return JSON.stringify({
         tool: 'read_workspace',
-        path: toWorkspaceRelative(resolvedPath),
+        approval: access.approval,
+        path: toWorkspaceRelative(access.resolvedPath),
         type: 'directory',
-        entries: listDirectory(resolvedPath, 0),
+        entries: listDirectory(access.resolvedPath, 0),
       });
     },
     {
@@ -197,8 +201,8 @@ export function createBuiltinTools(): StructuredTool[] {
 
   const editWorkspace = tool(
     async ({ targetPath, mode, content, findText, replaceText }) => {
-      const resolvedPath = await assertToolPathAccess('edit_workspace', targetPath);
-      const currentContent = fs.existsSync(resolvedPath) ? fs.readFileSync(resolvedPath, 'utf-8') : '';
+      const access = await assertToolPathAccess('edit_workspace', targetPath);
+      const currentContent = fs.existsSync(access.resolvedPath) ? fs.readFileSync(access.resolvedPath, 'utf-8') : '';
       let nextContent = currentContent;
 
       if (mode === 'replace') {
@@ -217,12 +221,13 @@ export function createBuiltinTools(): StructuredTool[] {
         nextContent = content ?? '';
       }
 
-      fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
-      fs.writeFileSync(resolvedPath, nextContent, 'utf-8');
+      fs.mkdirSync(path.dirname(access.resolvedPath), { recursive: true });
+      fs.writeFileSync(access.resolvedPath, nextContent, 'utf-8');
 
       return JSON.stringify({
         tool: 'edit_workspace',
-        path: toWorkspaceRelative(resolvedPath),
+        approval: access.approval,
+        path: toWorkspaceRelative(access.resolvedPath),
         mode,
         bytesWritten: Buffer.byteLength(nextContent, 'utf-8'),
       });
@@ -242,7 +247,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
   const verifyWorkspace = tool(
     async ({ action }) => {
-      await assertToolPathAccess('verify_workspace', '.');
+      const access = await assertToolPathAccess('verify_workspace', '.');
       const { command, args } = detectVerifyCommand(action);
 
       try {
@@ -254,6 +259,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
         return JSON.stringify({
           tool: 'verify_workspace',
+          approval: access.approval,
           action,
           command: [command, ...args].join(' '),
           success: true,
@@ -269,6 +275,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
         return JSON.stringify({
           tool: 'verify_workspace',
+          approval: access.approval,
           action,
           command: [command, ...args].join(' '),
           success: false,

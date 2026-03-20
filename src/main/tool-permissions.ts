@@ -90,9 +90,17 @@ export async function assertToolPathAccess(toolName: string, targetPath: string)
     if (!approved) {
       throw new Error(`Tool "${toolName}" was denied approval for path "${targetPath || '.'}"`);
     }
+
+    return {
+      resolvedPath: requestedPath,
+      approval: 'granted' as const,
+    };
   }
 
-  return requestedPath;
+  return {
+    resolvedPath: requestedPath,
+    approval: 'not_required' as const,
+  };
 }
 
 export function listToolPermissions() {

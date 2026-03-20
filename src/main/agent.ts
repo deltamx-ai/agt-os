@@ -76,6 +76,14 @@ export async function runAgent(
   const startTime = Date.now();
   let step = 0;
   const totalTokens = { input: 0, output: 0 };
+  const toolCalls: Array<{
+    step: number;
+    name: string;
+    input?: unknown;
+    output?: unknown;
+    status: 'running' | 'success' | 'error';
+    error?: string;
+  }> = [];
 
   try {
     const model = createModel(provider);
@@ -143,11 +151,23 @@ export async function runAgent(
         }
       } else if (event.event === 'on_tool_start') {
         step++;
+        toolCalls.push({
+          step,
+          name: event.name,
+          input: event.data?.input,
+          status: 'running',
+        });
         mainWindow.webContents.send('agent:tool-start', {
           name: event.name,
           input: event.data?.input,
         });
       } else if (event.event === 'on_tool_end') {
+        const toolCall = toolCalls.findLast((item) => item.name === event.name && item.status === 'running');
+        if (toolCall) {
+          toolCall.output = event.data?.output;
+          toolCall.status = 'success';
+        }
+
         mainWindow.webContents.send('agent:tool-end', {
           name: event.name,
           output: event.data?.output,
@@ -179,6 +199,16 @@ export async function runAgent(
         sessionId,
         role: 'ai',
         content: fullContent,
+        toolCalls,
+        createdAt: new Date(),
+      }).run();
+    } else if (toolCalls.length > 0) {
+      db.insert(messagesTable).values({
+        id: crypto.randomUUID(),
+        sessionId,
+        role: 'ai',
+        content: '',
+        toolCalls,
         createdAt: new Date(),
       }).run();
     }
@@ -202,6 +232,12 @@ export async function runAgent(
     if (errorMessage.includes('aborted')) {
       mainWindow.webContents.send('agent:done', { aborted: true });
     } else {
+      const runningTool = toolCalls.findLast((item) => item.status === 'running');
+      if (runningTool) {
+        runningTool.status = 'error';
+        runningTool.error = errorMessage;
+      }
+
       const db = getDb();
       db.insert(traceLogs).values({
         id: crypto.randomUUID(),
