@@ -1,3 +1,4 @@
+import { dialog } from 'electron';
 import path from 'path';
 import { eq } from 'drizzle-orm';
 import { getDb } from './db';
@@ -42,7 +43,22 @@ export function ensureDefaultToolPermissions() {
   }
 }
 
-export function assertToolPathAccess(toolName: string, targetPath: string) {
+async function requestToolApproval(toolName: string, targetPath: string) {
+  const result = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Deny', 'Allow Once'],
+    defaultId: 1,
+    cancelId: 0,
+    title: 'Tool Approval Required',
+    message: `${toolName} wants to access a protected path`,
+    detail: `Requested path: ${targetPath || '.'}\n\nAllow this tool invocation to continue?`,
+    noLink: true,
+  });
+
+  return result.response === 1;
+}
+
+export async function assertToolPathAccess(toolName: string, targetPath: string) {
   const db = getDb();
   const permission = db
     .select()
@@ -54,16 +70,19 @@ export function assertToolPathAccess(toolName: string, targetPath: string) {
     throw new Error(`No permission policy configured for tool "${toolName}"`);
   }
 
-  if (permission.requiresApproval) {
-    throw new Error(`Tool "${toolName}" requires approval before it can access files`);
-  }
-
   const requestedPath = resolveWorkspacePath(targetPath);
   const allowedRoot = resolveWorkspacePath(permission.allowedPath || '.');
   const relative = path.relative(allowedRoot, requestedPath);
 
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error(`Tool "${toolName}" cannot access path outside "${permission.allowedPath || '.'}"`);
+  }
+
+  if (permission.requiresApproval) {
+    const approved = await requestToolApproval(toolName, targetPath);
+    if (!approved) {
+      throw new Error(`Tool "${toolName}" was denied approval for path "${targetPath || '.'}"`);
+    }
   }
 
   return requestedPath;
