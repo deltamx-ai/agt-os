@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'path';
 import { eq, desc } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
@@ -130,6 +130,31 @@ app.whenReady().then(async () => {
     const tools = serializeTools();
     notifyToolsUpdated();
     return tools;
+  });
+
+  ipcMain.handle('plugins:list', () => {
+    return loader.getPluginRecords();
+  });
+
+  ipcMain.handle('plugins:import-local', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Import Local Plugin Package',
+      properties: ['openDirectory'],
+    });
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    const importedPath = loader.importLocalPackage(result.filePaths[0]);
+    await loader.loadPlugins();
+    notifyToolsUpdated();
+
+    return {
+      importedPath,
+      plugins: loader.getPluginRecords(),
+      tools: serializeTools(),
+    };
   });
 
   ipcMain.handle('settings:open', () => {

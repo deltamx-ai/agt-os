@@ -26,6 +26,18 @@ interface ToolPermission {
   requiresApproval?: boolean | null;
 }
 
+interface PluginRecord {
+  id: string;
+  displayName: string;
+  sourcePath: string;
+  entryPath?: string;
+  kind: 'package' | 'legacy';
+  enabled: boolean;
+  status: 'loaded' | 'error';
+  error?: string;
+  tools: string[];
+}
+
 interface ApprovalLog {
   id: string;
   toolName: string;
@@ -51,6 +63,10 @@ function SettingsPage() {
   const [toolsLoading, setToolsLoading] = React.useState(false);
   const [toolsRefreshing, setToolsRefreshing] = React.useState(false);
   const [toolsError, setToolsError] = React.useState('');
+  const [plugins, setPlugins] = React.useState<PluginRecord[]>([]);
+  const [pluginsLoading, setPluginsLoading] = React.useState(false);
+  const [pluginsActionError, setPluginsActionError] = React.useState('');
+  const [pluginsNotice, setPluginsNotice] = React.useState('');
   const [permissions, setPermissions] = React.useState<ToolPermission[]>([]);
   const [permissionDrafts, setPermissionDrafts] = React.useState<Record<string, {
     allowedPath: string;
@@ -90,10 +106,26 @@ function SettingsPage() {
     }
   }, []);
 
+  const loadPlugins = React.useCallback(async () => {
+    setPluginsLoading(true);
+    setPluginsActionError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const nextPlugins = await window.electron.ipcRenderer.invoke('plugins:list');
+      setPlugins(nextPlugins);
+    } catch (error: unknown) {
+      setPluginsActionError(error instanceof Error ? error.message : 'Failed to load plugins');
+    } finally {
+      setPluginsLoading(false);
+    }
+  }, []);
+
   React.useEffect(() => {
     if (activeTab !== 'tools') return;
     loadTools();
-  }, [activeTab, loadTools]);
+    loadPlugins();
+  }, [activeTab, loadTools, loadPlugins]);
 
   React.useEffect(() => {
     const onPluginsUpdated = (nextTools: ToolDefinition[]) => {
@@ -101,6 +133,7 @@ function SettingsPage() {
       setToolsLoading(false);
       setToolsRefreshing(false);
       setToolsError('');
+      loadPlugins();
     };
 
     // @ts-expect-error electron exposed via preload
@@ -110,7 +143,26 @@ function SettingsPage() {
       // @ts-expect-error electron exposed via preload
       window.electron.ipcRenderer.removeListener('plugins:updated', onPluginsUpdated);
     };
-  }, []);
+  }, [loadPlugins]);
+
+  const handleImportPlugin = async () => {
+    setPluginsActionError('');
+    setPluginsNotice('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const result = await window.electron.ipcRenderer.invoke('plugins:import-local');
+      if (!result) {
+        return;
+      }
+
+      setPlugins(result.plugins);
+      setTools(result.tools);
+      setPluginsNotice(`Imported plugin from ${result.importedPath}`);
+    } catch (error: unknown) {
+      setPluginsActionError(error instanceof Error ? error.message : 'Failed to import plugin');
+    }
+  };
 
   const loadPermissions = React.useCallback(async () => {
     setPermissionsLoading(true);
@@ -268,7 +320,52 @@ function SettingsPage() {
                   >
                     {toolsRefreshing ? 'Refreshing...' : 'Refresh Plugins'}
                   </button>
+                  <button
+                    className="settings-placeholder__action"
+                    type="button"
+                    onClick={handleImportPlugin}
+                  >
+                    Import Local Plugin
+                  </button>
                 </div>
+              </div>
+
+              {pluginsNotice ? (
+                <div className="tool-registry__notice">{pluginsNotice}</div>
+              ) : null}
+              {pluginsActionError ? (
+                <div className="tool-registry__empty tool-registry__empty--error">
+                  {pluginsActionError}
+                </div>
+              ) : null}
+              <div className="tool-registry">
+                <div className="tool-registry__summary">Installed plugins</div>
+                {pluginsLoading ? (
+                  <div className="tool-registry__empty">Loading plugins...</div>
+                ) : plugins.length === 0 ? (
+                  <div className="tool-registry__empty">No local plugins installed.</div>
+                ) : (
+                  <div className="tool-registry__list">
+                    {plugins.map((plugin) => (
+                      <article className="tool-registry__item" key={plugin.sourcePath}>
+                        <div className="tool-registry__item-top">
+                          <div className="tool-registry__title">
+                            <h3>{plugin.displayName}</h3>
+                            <div className="tool-registry__meta">
+                              <span className="tool-registry__source">{plugin.kind}</span>
+                              <span>{plugin.sourcePath}</span>
+                            </div>
+                          </div>
+                          <span className={`tool-registry__badge ${plugin.status === 'error' ? 'tool-registry__badge--error' : ''}`}>
+                            {plugin.status}
+                          </span>
+                        </div>
+                        <p>{plugin.tools.length > 0 ? plugin.tools.join(', ') : 'No tools exposed'}</p>
+                        {plugin.error ? <div className="tool-registry__error">{plugin.error}</div> : null}
+                      </article>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="tool-registry">

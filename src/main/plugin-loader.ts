@@ -8,7 +8,21 @@ import type { ToolDefinition } from './builtin-tools';
 
 const PLUGIN_TIMEOUT_MS = 15_000;
 
+export interface PluginRecord {
+  id: string;
+  displayName: string;
+  sourcePath: string;
+  entryPath?: string;
+  kind: 'package' | 'legacy';
+  enabled: boolean;
+  status: 'loaded' | 'error';
+  error?: string;
+  tools: string[];
+}
+
 interface PluginModuleInfo {
+  id: string;
+  displayName: string;
   manifest: {
     id: string;
     description: string;
@@ -22,6 +36,7 @@ export class PluginLoader {
   private pluginsPath: string;
   private tools: StructuredTool[] = [];
   private toolDefinitions: ToolDefinition[] = [];
+  private pluginRecords: PluginRecord[] = [];
 
   constructor(pluginsPath: string) {
     this.pluginsPath = pluginsPath;
@@ -82,6 +97,8 @@ export class PluginLoader {
       manifest,
       entryPath: fullPath,
       source: fullPath,
+      displayName: path.basename(fullPath),
+      id: manifest.id,
     } satisfies PluginModuleInfo;
   }
 
@@ -118,6 +135,8 @@ export class PluginLoader {
       manifest,
       entryPath,
       source: packageJson.name || pluginDir,
+      displayName: packageJson.name || path.basename(pluginDir),
+      id: manifest.id,
     } satisfies PluginModuleInfo;
   }
 
@@ -137,6 +156,7 @@ export class PluginLoader {
     const files = fs.readdirSync(this.pluginsPath);
     this.tools = [];
     this.toolDefinitions = [];
+    this.pluginRecords = [];
 
     for (const file of files) {
       const fullPath = path.resolve(this.pluginsPath, file);
@@ -163,6 +183,16 @@ export class PluginLoader {
             type: 'plugin',
             status: 'loaded',
           });
+          this.pluginRecords.push({
+            id: pluginModule.id,
+            displayName: pluginModule.displayName,
+            sourcePath: fullPath,
+            entryPath: pluginModule.entryPath,
+            kind: isPluginPackage ? 'package' : 'legacy',
+            enabled: true,
+            status: 'loaded',
+            tools: [pluginModule.manifest.id],
+          });
         } catch (err) {
           console.error(`Failed to load plugin ${file}:`, err);
           this.toolDefinitions.push({
@@ -173,9 +203,53 @@ export class PluginLoader {
             status: 'error',
             error: err instanceof Error ? err.message : String(err),
           });
+          this.pluginRecords.push({
+            id: path.basename(file, path.extname(file)),
+            displayName: path.basename(fullPath),
+            sourcePath: fullPath,
+            kind: isPluginPackage ? 'package' : 'legacy',
+            enabled: true,
+            status: 'error',
+            error: err instanceof Error ? err.message : String(err),
+            tools: [],
+          });
         }
       }
     }
+  }
+
+  importLocalPackage(sourceDir: string) {
+    if (!fs.existsSync(sourceDir) || !fs.statSync(sourceDir).isDirectory()) {
+      throw new Error('Plugin source must be a directory');
+    }
+
+    const packageJsonPath = path.join(sourceDir, 'package.json');
+    if (!fs.existsSync(packageJsonPath)) {
+      throw new Error('Selected directory does not contain a package.json');
+    }
+
+    const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')) as {
+      name?: string;
+      ['agt-os-plugin']?: string | { entry?: string };
+    };
+
+    if (!packageJson['agt-os-plugin']) {
+      throw new Error('Selected package is not an agt-os plugin');
+    }
+
+    const safeName = (packageJson.name || path.basename(sourceDir))
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const targetDir = path.join(this.pluginsPath, safeName);
+
+    if (fs.existsSync(targetDir)) {
+      throw new Error(`Plugin "${safeName}" already exists in the plugins directory`);
+    }
+
+    fs.mkdirSync(this.pluginsPath, { recursive: true });
+    fs.cpSync(sourceDir, targetDir, { recursive: true });
+
+    return targetDir;
   }
 
   getTools() {
@@ -184,5 +258,9 @@ export class PluginLoader {
 
   getToolDefinitions() {
     return this.toolDefinitions;
+  }
+
+  getPluginRecords() {
+    return this.pluginRecords;
   }
 }
