@@ -69,7 +69,7 @@
 - [x] 本地 tgz 插件包导入
   目标：支持从本地 `.tgz` / `.tar.gz` npm 插件包导入到插件目录
 
-- [ ] 插件包版本 / manifest 校验
+- [x] 插件包版本 / manifest 校验
   目标：补充 package.json 和 manifest 的关键字段校验与展示
 
 - [ ] 插件执行资源限制增强

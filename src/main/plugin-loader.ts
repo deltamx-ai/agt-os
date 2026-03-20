@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { ToolDefinition } from './builtin-tools';
 
 const PLUGIN_TIMEOUT_MS = 15_000;
+const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/i;
 
 export interface PluginRecord {
   id: string;
@@ -16,15 +17,25 @@ export interface PluginRecord {
   sourcePath: string;
   entryPath?: string;
   kind: 'package' | 'legacy';
+  packageName?: string;
+  version?: string;
+  description?: string;
+  apiVersion?: string;
   enabled: boolean;
   status: 'loaded' | 'error';
   error?: string;
+  warnings?: string[];
   tools: string[];
 }
 
 interface PluginModuleInfo {
   id: string;
   displayName: string;
+  packageName?: string;
+  version?: string;
+  description?: string;
+  apiVersion?: string;
+  warnings: string[];
   manifest: {
     id: string;
     description: string;
@@ -64,6 +75,90 @@ export class PluginLoader {
     }
 
     return packageJson;
+  }
+
+  private ensureRelativeChildPath(rootDir: string, relativePath: string, label: string) {
+    const resolvedPath = path.resolve(rootDir, relativePath);
+    const relative = path.relative(rootDir, resolvedPath);
+
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new Error(`${label} must stay within the plugin package`);
+    }
+
+    return resolvedPath;
+  }
+
+  private validateManifest(
+    manifest: unknown,
+    packageJson?: {
+      name?: string;
+      version?: string;
+      description?: string;
+      ['agt-os-plugin']?: string | { entry?: string; apiVersion?: string };
+    }
+  ) {
+    if (!manifest || typeof manifest !== 'object') {
+      throw new Error('Plugin manifest must be an object');
+    }
+
+    const candidate = manifest as {
+      id?: unknown;
+      description?: unknown;
+      schema?: unknown;
+    };
+
+    if (typeof candidate.id !== 'string' || candidate.id.trim().length === 0) {
+      throw new Error('Plugin manifest must define a non-empty id');
+    }
+
+    if (!PLUGIN_ID_PATTERN.test(candidate.id)) {
+      throw new Error('Plugin manifest id must match [a-z0-9._-]');
+    }
+
+    if (typeof candidate.description !== 'string' || candidate.description.trim().length === 0) {
+      throw new Error('Plugin manifest must define a non-empty description');
+    }
+
+    if (!candidate.schema || typeof candidate.schema !== 'object' || Array.isArray(candidate.schema)) {
+      throw new Error('Plugin manifest schema must be an object');
+    }
+
+    const warnings: string[] = [];
+    const pluginConfig = packageJson?.['agt-os-plugin'];
+    const apiVersion = typeof pluginConfig === 'object' ? pluginConfig.apiVersion : undefined;
+
+    if (packageJson) {
+      if (!packageJson.name) {
+        throw new Error('Plugin package.json must define a package name');
+      }
+
+      if (!packageJson.version) {
+        throw new Error('Plugin package.json must define a version');
+      }
+
+      if (!packageJson.description) {
+        warnings.push('package.json description is missing');
+      }
+
+      if (!apiVersion) {
+        warnings.push('agt-os-plugin.apiVersion is not declared');
+      }
+    } else {
+      warnings.push('Legacy plugin file does not provide package metadata');
+    }
+
+    return {
+      manifest: {
+        id: candidate.id.trim(),
+        description: candidate.description.trim(),
+        schema: candidate.schema as Record<string, z.ZodTypeAny>,
+      },
+      packageName: packageJson?.name,
+      version: packageJson?.version,
+      description: packageJson?.description || candidate.description.trim(),
+      apiVersion,
+      warnings,
+    };
   }
 
   private resolveTargetDir(packageName: string, fallbackName: string) {
@@ -216,12 +311,19 @@ export class PluginLoader {
       throw new Error('Plugin manifest not found');
     }
 
+    const validated = this.validateManifest(manifest);
+
     return {
-      manifest,
+      manifest: validated.manifest,
       entryPath: fullPath,
       source: fullPath,
       displayName: path.basename(fullPath),
-      id: manifest.id,
+      packageName: validated.packageName,
+      version: validated.version,
+      description: validated.description,
+      apiVersion: validated.apiVersion,
+      warnings: validated.warnings,
+      id: validated.manifest.id,
     } satisfies PluginModuleInfo;
   }
 
@@ -246,7 +348,10 @@ export class PluginLoader {
       throw new Error('Plugin package does not define an entry file');
     }
 
-    const entryPath = path.resolve(pluginDir, relativeEntry);
+    const entryPath = this.ensureRelativeChildPath(pluginDir, relativeEntry, 'Plugin entry');
+    if (!fs.existsSync(entryPath) || !fs.statSync(entryPath).isFile()) {
+      throw new Error('Plugin entry file does not exist');
+    }
     const pluginModule = await import(`${pathToFileURL(entryPath).href}?t=${Date.now()}`);
     const manifest = pluginModule.manifest || pluginModule.default?.manifest;
 
@@ -254,12 +359,19 @@ export class PluginLoader {
       throw new Error('Plugin manifest not found');
     }
 
+    const validated = this.validateManifest(manifest, packageJson);
+
     return {
-      manifest,
+      manifest: validated.manifest,
       entryPath,
       source: packageJson.name || pluginDir,
       displayName: packageJson.name || path.basename(pluginDir),
-      id: manifest.id,
+      packageName: validated.packageName,
+      version: validated.version,
+      description: validated.description,
+      apiVersion: validated.apiVersion,
+      warnings: validated.warnings,
+      id: validated.manifest.id,
     } satisfies PluginModuleInfo;
   }
 
@@ -328,8 +440,13 @@ export class PluginLoader {
             sourcePath: fullPath,
             entryPath: pluginModule.entryPath,
             kind: isPluginPackage ? 'package' : 'legacy',
+            packageName: pluginModule.packageName,
+            version: pluginModule.version,
+            description: pluginModule.description,
+            apiVersion: pluginModule.apiVersion,
             enabled: true,
             status: 'loaded',
+            warnings: pluginModule.warnings,
             tools: [pluginModule.manifest.id],
           });
         } catch (err) {

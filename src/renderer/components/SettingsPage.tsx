@@ -32,9 +32,14 @@ interface PluginRecord {
   sourcePath: string;
   entryPath?: string;
   kind: 'package' | 'legacy';
+  packageName?: string;
+  version?: string;
+  description?: string;
+  apiVersion?: string;
   enabled: boolean;
   status: 'loaded' | 'error';
   error?: string;
+  warnings?: string[];
   tools: string[];
 }
 
@@ -397,6 +402,14 @@ function SettingsPage() {
                         </div>
                         <div className="plugin-detail-grid">
                           <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Package</span>
+                            <span className="plugin-detail-value">{plugin.packageName || 'N/A'}</span>
+                          </div>
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Version</span>
+                            <span className="plugin-detail-value">{plugin.version || 'N/A'}</span>
+                          </div>
+                          <div className="plugin-detail-row">
                             <span className="plugin-detail-label">Source</span>
                             <span className="plugin-detail-value">{plugin.sourcePath}</span>
                           </div>
@@ -405,8 +418,16 @@ function SettingsPage() {
                             <span className="plugin-detail-value">{plugin.entryPath || 'N/A'}</span>
                           </div>
                           <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">API Version</span>
+                            <span className="plugin-detail-value">{plugin.apiVersion || 'N/A'}</span>
+                          </div>
+                          <div className="plugin-detail-row">
                             <span className="plugin-detail-label">Type</span>
                             <span className="plugin-detail-value">{plugin.kind}</span>
+                          </div>
+                          <div className="plugin-detail-row">
+                            <span className="plugin-detail-label">Description</span>
+                            <span className="plugin-detail-value">{plugin.description || 'N/A'}</span>
                           </div>
                           <div className="plugin-detail-row">
                             <span className="plugin-detail-label">Tools</span>
@@ -415,6 +436,11 @@ function SettingsPage() {
                             </span>
                           </div>
                         </div>
+                        {plugin.warnings && plugin.warnings.length > 0 ? (
+                          <div className="tool-registry__error">
+                            Warnings: {plugin.warnings.join(' · ')}
+                          </div>
+                        ) : null}
                         <div className="tool-registry__actions">
                           <button
                             className="settings-placeholder__action"
