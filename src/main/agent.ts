@@ -1,0 +1,222 @@
+import type { BrowserWindow } from 'electron';
+import { ChatAnthropic } from '@langchain/anthropic';
+import { ChatOpenAI } from '@langchain/openai';
+import { StateGraph, MessagesAnnotation } from '@langchain/langgraph';
+import { ToolNode, toolsCondition } from '@langchain/langgraph/prebuilt';
+import { HumanMessage, AIMessage } from '@langchain/core/messages';
+import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import type { StructuredTool } from '@langchain/core/tools';
+import { eq } from 'drizzle-orm';
+import { getDb } from './db';
+import { getActiveProvider } from './providers';
+import { messages as messagesTable, traceLogs } from '../shared/schema';
+
+let currentController: AbortController | null = null;
+
+export function abortAgent() {
+  if (currentController) {
+    currentController.abort();
+    currentController = null;
+  }
+}
+
+function createModel(provider: {
+  providerType: string;
+  apiKey: string;
+  model: string;
+  baseUrl?: string | null;
+}): BaseChatModel {
+  switch (provider.providerType) {
+    case 'openai':
+      return new ChatOpenAI({
+        openAIApiKey: provider.apiKey,
+        model: provider.model,
+        ...(provider.baseUrl ? { configuration: { baseURL: provider.baseUrl } } : {}),
+        streaming: true,
+      });
+    case 'anthropic':
+    default:
+      return new ChatAnthropic({
+        anthropicApiKey: provider.apiKey,
+        model: provider.model,
+        ...(provider.baseUrl ? { anthropicApiUrl: provider.baseUrl } : {}),
+        streaming: true,
+      });
+  }
+}
+
+function loadHistory(sessionId: string) {
+  const db = getDb();
+  const rows = db
+    .select()
+    .from(messagesTable)
+    .where(eq(messagesTable.sessionId, sessionId))
+    .orderBy(messagesTable.createdAt)
+    .all();
+
+  return rows.map((r) => {
+    if (r.role === 'human') return new HumanMessage(r.content);
+    return new AIMessage(r.content);
+  });
+}
+
+export async function runAgent(
+  sessionId: string,
+  userMessage: string,
+  mainWindow: BrowserWindow,
+  tools: StructuredTool[]
+) {
+  const provider = getActiveProvider();
+  if (!provider?.apiKey) {
+    mainWindow.webContents.send('agent:error', 'No active provider configured');
+    return;
+  }
+
+  currentController = new AbortController();
+  const startTime = Date.now();
+  let step = 0;
+  const totalTokens = { input: 0, output: 0 };
+
+  try {
+    const model = createModel(provider);
+    const boundModel = tools.length > 0 ? model.bindTools(tools) : model;
+
+    const callModel = async (state: typeof MessagesAnnotation.State) => {
+      const response = await boundModel.invoke(state.messages);
+      return { messages: [response] };
+    };
+
+    const graphBuilder = new StateGraph(MessagesAnnotation)
+      .addNode('agent', callModel)
+      .addEdge('__start__', 'agent');
+
+    if (tools.length > 0) {
+      const toolNode = new ToolNode(tools);
+      graphBuilder
+        .addNode('tools', toolNode)
+        .addConditionalEdges('agent', toolsCondition)
+        .addEdge('tools', 'agent');
+    } else {
+      graphBuilder.addEdge('agent', '__end__');
+    }
+
+    const graph = graphBuilder.compile();
+
+    // Load conversation history + append new user message
+    const history = loadHistory(sessionId);
+    const input = { messages: [...history, new HumanMessage(userMessage)] };
+
+    // Save user message to DB
+    const db = getDb();
+    db.insert(messagesTable).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      role: 'human',
+      content: userMessage,
+      createdAt: new Date(),
+    }).run();
+
+    let fullContent = '';
+
+    const stream = await graph.streamEvents(input, {
+      version: 'v2',
+      recursionLimit: 10,
+      signal: currentController.signal,
+    });
+
+    for await (const event of stream) {
+      if (currentController?.signal.aborted) break;
+
+      if (event.event === 'on_chat_model_stream') {
+        const chunk = event.data?.chunk;
+        if (chunk?.content) {
+          const text = typeof chunk.content === 'string'
+            ? chunk.content
+            : chunk.content
+                .filter((c: { type: string }) => c.type === 'text')
+                .map((c: { text: string }) => c.text)
+                .join('');
+          if (text) {
+            fullContent += text;
+            mainWindow.webContents.send('agent:token', text);
+          }
+        }
+      } else if (event.event === 'on_tool_start') {
+        step++;
+        mainWindow.webContents.send('agent:tool-start', {
+          name: event.name,
+          input: event.data?.input,
+        });
+      } else if (event.event === 'on_tool_end') {
+        mainWindow.webContents.send('agent:tool-end', {
+          name: event.name,
+          output: event.data?.output,
+        });
+
+        db.insert(traceLogs).values({
+          id: crypto.randomUUID(),
+          sessionId,
+          step,
+          toolName: event.name,
+          content: JSON.stringify(event.data?.output ?? ''),
+          status: 'success',
+          latency: Date.now() - startTime,
+          createdAt: new Date(),
+        }).run();
+      } else if (event.event === 'on_chat_model_end') {
+        const usage = event.data?.output?.usage_metadata;
+        if (usage) {
+          totalTokens.input += usage.input_tokens ?? 0;
+          totalTokens.output += usage.output_tokens ?? 0;
+        }
+      }
+    }
+
+    // Save AI message to DB
+    if (fullContent) {
+      db.insert(messagesTable).values({
+        id: crypto.randomUUID(),
+        sessionId,
+        role: 'ai',
+        content: fullContent,
+        createdAt: new Date(),
+      }).run();
+    }
+
+    // Log agent trace
+    db.insert(traceLogs).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      step: step + 1,
+      content: fullContent || '(empty response)',
+      status: 'success',
+      tokenUsage: totalTokens,
+      latency: Date.now() - startTime,
+      createdAt: new Date(),
+    }).run();
+
+    mainWindow.webContents.send('agent:done', { totalTokens });
+  } catch (err: unknown) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+
+    if (errorMessage.includes('aborted')) {
+      mainWindow.webContents.send('agent:done', { aborted: true });
+    } else {
+      const db = getDb();
+      db.insert(traceLogs).values({
+        id: crypto.randomUUID(),
+        sessionId,
+        step: step + 1,
+        content: errorMessage,
+        status: 'error',
+        errorMessage,
+        latency: Date.now() - startTime,
+        createdAt: new Date(),
+      }).run();
+
+      mainWindow.webContents.send('agent:error', errorMessage);
+    }
+  } finally {
+    currentController = null;
+  }
+}

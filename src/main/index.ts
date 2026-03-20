@@ -1,0 +1,99 @@
+import { app, BrowserWindow, ipcMain } from 'electron';
+import { join } from 'path';
+import { eq, desc } from 'drizzle-orm';
+import { initDatabase, getDb } from './db';
+import { PluginLoader } from './plugin-loader';
+import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
+import { runAgent, abortAgent } from './agent';
+import { sessions, messages } from '../shared/schema';
+
+let mainWindow: BrowserWindow | null = null;
+
+const pluginsPath = join(app.getPath('userData'), 'plugins');
+const loader = new PluginLoader(pluginsPath);
+
+async function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 900,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+
+  if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else {
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+}
+
+app.whenReady().then(async () => {
+  initDatabase();
+  await loader.loadPlugins();
+  createWindow();
+
+  // Tool listing
+  ipcMain.handle('get-tools', () => {
+    return loader.getTools().map((t) => ({ name: t.name, description: t.description }));
+  });
+
+  // Provider management
+  ipcMain.handle('provider:add', (_event, data) => {
+    const id = addProvider(data);
+    setActiveProvider(id);
+    return id;
+  });
+
+  ipcMain.handle('provider:list', () => {
+    return getProviders();
+  });
+
+  ipcMain.handle('provider:delete', (_event, id: string) => {
+    deleteProvider(id);
+  });
+
+  ipcMain.handle('provider:set-active', (_event, id: string) => {
+    setActiveProvider(id);
+  });
+
+  // Session management
+  ipcMain.handle('session:create', (_event, title: string) => {
+    const db = getDb();
+    const id = crypto.randomUUID();
+    const session = { id, title, createdAt: new Date() };
+    db.insert(sessions).values(session).run();
+    return session;
+  });
+
+  ipcMain.handle('session:list', () => {
+    const db = getDb();
+    return db.select().from(sessions).orderBy(desc(sessions.createdAt)).all();
+  });
+
+  ipcMain.handle('session:messages', (_event, sessionId: string) => {
+    const db = getDb();
+    return db
+      .select()
+      .from(messages)
+      .where(eq(messages.sessionId, sessionId))
+      .orderBy(messages.createdAt)
+      .all();
+  });
+
+  // Agent communication
+  ipcMain.on('agent:send', (_event, { sessionId, message }) => {
+    if (!mainWindow) return;
+    runAgent(sessionId, message, mainWindow, loader.getTools());
+  });
+
+  ipcMain.on('agent:abort', () => {
+    abortAgent();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
