@@ -314,6 +314,26 @@ function App() {
     });
   }, [activeSessionId]);
 
+  const handleResumeTask = useCallback(() => {
+    if (!activeSessionId || isStreaming) return;
+    setIsStreaming(true);
+    setStreamingContent('');
+    setToolCalls([]);
+    ipc.invoke('workbench:resume', activeSessionId).then(() => {
+      loadWorkbench(activeSessionId);
+    }).catch((error: Error) => {
+      setIsStreaming(false);
+      setMessages((msgs) => [
+        ...msgs,
+        {
+          id: crypto.randomUUID(),
+          role: 'ai',
+          content: `Error: ${error.message}`,
+        },
+      ]);
+    });
+  }, [activeSessionId, isStreaming, loadWorkbench]);
+
   if (hasProvider === null) return null; // loading
 
   return (
@@ -331,6 +351,8 @@ function App() {
           onApplyChange={handleApplyChange}
           onRejectChange={handleRejectChange}
           onResolveApproval={handleResolveApproval}
+          onResumeTask={handleResumeTask}
+          canResume={!isStreaming}
         />
         <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
         <div className="message-list" ref={messageListRef}>

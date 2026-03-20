@@ -117,6 +117,21 @@
   color: var(--text);
 }
 
+.workbench-panel__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workbench-panel__resume {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-h);
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
 .workbench-panel__badge {
   border-radius: 999px;
   padding: 5px 10px;

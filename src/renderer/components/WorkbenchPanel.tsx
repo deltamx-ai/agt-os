@@ -56,6 +56,8 @@ interface WorkbenchPanelProps {
   onApplyChange: (changeId: string) => void;
   onRejectChange: (changeId: string) => void;
   onResolveApproval: (requestId: string, decision: ApprovalRequestRecord['decision']) => void;
+  onResumeTask: () => void;
+  canResume: boolean;
 }
 
 function WorkbenchPanel({
@@ -63,6 +65,8 @@ function WorkbenchPanel({
   onApplyChange,
   onRejectChange,
   onResolveApproval,
+  onResumeTask,
+  canResume,
 }: WorkbenchPanelProps) {
   if (!snapshot) {
     return null;
@@ -75,9 +79,16 @@ function WorkbenchPanel({
           <h3>Task Plan</h3>
           <p>{snapshot.lastUserMessage || 'No active task yet.'}</p>
         </div>
-        <span className={`workbench-panel__badge workbench-panel__badge--${snapshot.runStatus}`}>
-          {snapshot.runStatus}
-        </span>
+        <div className="workbench-panel__header-actions">
+          {snapshot.lastUserMessage && canResume ? (
+            <button className="workbench-panel__resume" type="button" onClick={onResumeTask}>
+              Resume Last Task
+            </button>
+          ) : null}
+          <span className={`workbench-panel__badge workbench-panel__badge--${snapshot.runStatus}`}>
+            {snapshot.runStatus}
+          </span>
+        </div>
       </div>
 
       <div className="workbench-plan">

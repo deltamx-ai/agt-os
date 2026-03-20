@@ -292,6 +292,20 @@ app.whenReady().then(async () => {
     return getWorkbenchSnapshot(sessionId);
   });
 
+  ipcMain.handle('workbench:resume', (_event, sessionId: string) => {
+    const snapshot = getWorkbenchSnapshot(sessionId);
+    if (!snapshot.lastUserMessage) {
+      throw new Error('No previous task available to resume');
+    }
+
+    if (!mainWindow) {
+      throw new Error('Main window is not available');
+    }
+
+    runAgent(sessionId, snapshot.lastUserMessage, mainWindow, getAvailableTools());
+    return snapshot;
+  });
+
   // Agent communication
   ipcMain.on('agent:send', (_event, { sessionId, message }) => {
     if (!mainWindow) return;
