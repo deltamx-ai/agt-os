@@ -1,0 +1,70 @@
+import path from 'path';
+import { eq } from 'drizzle-orm';
+import { getDb } from './db';
+import { toolPermissions } from '../shared/schema';
+
+const WORKSPACE_ROOT = process.cwd();
+
+function resolveWorkspacePath(targetPath: string) {
+  const resolved = path.resolve(WORKSPACE_ROOT, targetPath || '.');
+  const relative = path.relative(WORKSPACE_ROOT, resolved);
+
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error('Path is outside the workspace root');
+  }
+
+  return resolved;
+}
+
+export function ensureDefaultToolPermissions() {
+  const db = getDb();
+  const defaults = [
+    { toolName: 'browse_files', allowedPath: '.', requiresApproval: false },
+    { toolName: 'search_code', allowedPath: '.', requiresApproval: false },
+  ];
+
+  for (const permission of defaults) {
+    const existing = db
+      .select()
+      .from(toolPermissions)
+      .where(eq(toolPermissions.toolName, permission.toolName))
+      .get();
+
+    if (!existing) {
+      db.insert(toolPermissions).values({
+        id: crypto.randomUUID(),
+        toolName: permission.toolName,
+        allowedPath: permission.allowedPath,
+        requiresApproval: permission.requiresApproval,
+        createdAt: new Date(),
+      }).run();
+    }
+  }
+}
+
+export function assertToolPathAccess(toolName: string, targetPath: string) {
+  const db = getDb();
+  const permission = db
+    .select()
+    .from(toolPermissions)
+    .where(eq(toolPermissions.toolName, toolName))
+    .get();
+
+  if (!permission) {
+    throw new Error(`No permission policy configured for tool "${toolName}"`);
+  }
+
+  if (permission.requiresApproval) {
+    throw new Error(`Tool "${toolName}" requires approval before it can access files`);
+  }
+
+  const requestedPath = resolveWorkspacePath(targetPath);
+  const allowedRoot = resolveWorkspacePath(permission.allowedPath || '.');
+  const relative = path.relative(allowedRoot, requestedPath);
+
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error(`Tool "${toolName}" cannot access path outside "${permission.allowedPath || '.'}"`);
+  }
+
+  return requestedPath;
+}

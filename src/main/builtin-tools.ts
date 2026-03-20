@@ -2,21 +2,11 @@ import fs from 'fs';
 import path from 'path';
 import { tool, type StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
+import { assertToolPathAccess } from './tool-permissions';
 
 const WORKSPACE_ROOT = process.cwd();
 const MAX_FILE_SIZE = 64 * 1024;
 const MAX_SEARCH_RESULTS = 20;
-
-function resolveWorkspacePath(targetPath: string) {
-  const resolved = path.resolve(WORKSPACE_ROOT, targetPath || '.');
-  const relative = path.relative(WORKSPACE_ROOT, resolved);
-
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
-    throw new Error('Path is outside the workspace root');
-  }
-
-  return resolved;
-}
 
 function toWorkspaceRelative(targetPath: string) {
   const relative = path.relative(WORKSPACE_ROOT, targetPath);
@@ -79,7 +69,7 @@ function collectFiles(startPath: string, results: string[]) {
 export function createBuiltinTools(): StructuredTool[] {
   const browseFiles = tool(
     async ({ targetPath, depth }) => {
-      const resolvedPath = resolveWorkspacePath(targetPath);
+      const resolvedPath = assertToolPathAccess('browse_files', targetPath);
       const stats = fs.statSync(resolvedPath);
 
       if (stats.isFile()) {
@@ -148,7 +138,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
   const searchCode = tool(
     async ({ query, targetPath }) => {
-      const resolvedPath = resolveWorkspacePath(targetPath);
+      const resolvedPath = assertToolPathAccess('search_code', targetPath);
       const files: string[] = [];
       const stats = fs.statSync(resolvedPath);
 
