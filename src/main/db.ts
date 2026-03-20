@@ -112,6 +112,17 @@ export function initDatabase() {
       decision TEXT,
       created_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS verify_results (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      action TEXT NOT NULL,
+      command TEXT NOT NULL,
+      success INTEGER NOT NULL,
+      stdout TEXT NOT NULL,
+      stderr TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
   `);
 
   return db;

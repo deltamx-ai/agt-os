@@ -14,6 +14,7 @@ interface WorkbenchSnapshot {
   lastUserMessage: string | null;
   pendingApprovals: ApprovalRequestRecord[];
   pendingChanges: PendingChangeRecord[];
+  verifyResults: VerifyResultRecord[];
   updatedAt: string | number | Date;
 }
 
@@ -36,6 +37,17 @@ interface ApprovalRequestRecord {
   allowedPath: string;
   status: 'pending' | 'approved' | 'denied';
   decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
+  createdAt: string | number | Date;
+}
+
+interface VerifyResultRecord {
+  id: string;
+  sessionId: string;
+  action: 'build' | 'lint' | 'test';
+  command: string;
+  success: boolean;
+  stdout: string;
+  stderr: string;
   createdAt: string | number | Date;
 }
 
@@ -147,6 +159,41 @@ function WorkbenchPanel({
                     <pre>{change.nextContent}</pre>
                   </div>
                 </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="workbench-section">
+        <div className="workbench-section__title">Verify Results</div>
+        {snapshot.verifyResults.length === 0 ? (
+          <div className="workbench-empty">No verification runs yet.</div>
+        ) : (
+          <div className="workbench-verify-list">
+            {snapshot.verifyResults.map((result) => (
+              <article className="workbench-verify-card" key={result.id}>
+                <div className="workbench-verify-card__top">
+                  <div>
+                    <div className="workbench-verify-card__title">{result.action}</div>
+                    <div className="workbench-approval-card__path">{result.command}</div>
+                  </div>
+                  <div className={`workbench-change-card__status workbench-change-card__status--${result.success ? 'approved' : 'denied'}`}>
+                    {result.success ? 'success' : 'failed'}
+                  </div>
+                </div>
+                {result.stdout ? (
+                  <div className="workbench-verify-card__block">
+                    <div className="workbench-change-card__label">Stdout</div>
+                    <pre>{result.stdout}</pre>
+                  </div>
+                ) : null}
+                {result.stderr ? (
+                  <div className="workbench-verify-card__block">
+                    <div className="workbench-change-card__label">Stderr</div>
+                    <pre>{result.stderr}</pre>
+                  </div>
+                ) : null}
               </article>
             ))}
           </div>

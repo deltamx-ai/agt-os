@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { approvalRequests, pendingChanges, sessionWorkbenchStates } from '../shared/schema';
+import { approvalRequests, pendingChanges, sessionWorkbenchStates, verifyResults } from '../shared/schema';
 
 export interface WorkbenchStep {
   id: string;
@@ -18,6 +18,7 @@ export interface WorkbenchSnapshot {
   lastUserMessage: string | null;
   pendingApprovals: ApprovalRequestRecord[];
   pendingChanges: PendingChangeRecord[];
+  verifyResults: VerifyResultRecord[];
   updatedAt: Date;
 }
 
@@ -43,6 +44,17 @@ export interface ApprovalRequestRecord {
   createdAt: Date;
 }
 
+export interface VerifyResultRecord {
+  id: string;
+  sessionId: string;
+  action: 'build' | 'lint' | 'test';
+  command: string;
+  success: boolean;
+  stdout: string;
+  stderr: string;
+  createdAt: Date;
+}
+
 const DEFAULT_STEPS: WorkbenchStep[] = [
   { id: 'understand', label: 'Understand request', status: 'pending' },
   { id: 'plan', label: 'Plan execution', status: 'pending' },
@@ -64,6 +76,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
       lastUserMessage: null,
       pendingApprovals: [],
       pendingChanges: [],
+      verifyResults: [],
       updatedAt: new Date(),
     };
   }
@@ -81,6 +94,13 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
     .where(eq(pendingChanges.sessionId, sessionId))
     .orderBy(desc(pendingChanges.createdAt))
     .all() as PendingChangeRecord[];
+  const verifyResultRows = db
+    .select()
+    .from(verifyResults)
+    .where(eq(verifyResults.sessionId, sessionId))
+    .orderBy(desc(verifyResults.createdAt))
+    .limit(10)
+    .all() as VerifyResultRecord[];
 
   return {
     sessionId,
@@ -90,6 +110,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
     lastUserMessage: row.lastUserMessage,
     pendingApprovals: approvalRows,
     pendingChanges: pendingChangeRows,
+    verifyResults: verifyResultRows,
     updatedAt: row.updatedAt,
   };
 }
@@ -134,6 +155,7 @@ export function startWorkbenchRun(sessionId: string, lastUserMessage: string) {
     lastUserMessage,
     pendingApprovals: getWorkbenchSnapshot(sessionId).pendingApprovals,
     pendingChanges: getWorkbenchSnapshot(sessionId).pendingChanges,
+    verifyResults: getWorkbenchSnapshot(sessionId).verifyResults,
     updatedAt: new Date(),
   };
 
@@ -162,6 +184,7 @@ export function markWorkbenchStep(sessionId: string, stepId: string, status: Wor
     steps: nextSteps,
     pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
+    verifyResults: snapshot.verifyResults,
     updatedAt: new Date(),
   };
 
@@ -179,6 +202,7 @@ export function completeWorkbenchRun(sessionId: string) {
     steps,
     pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
+    verifyResults: snapshot.verifyResults,
     updatedAt: new Date(),
   };
 
@@ -200,6 +224,7 @@ export function failWorkbenchRun(sessionId: string, stepId?: string | null) {
     steps,
     pendingApprovals: snapshot.pendingApprovals,
     pendingChanges: snapshot.pendingChanges,
+    verifyResults: snapshot.verifyResults,
     updatedAt: new Date(),
   };
 
@@ -299,4 +324,21 @@ export function resolveApprovalRequest(changeId: string, decision: ApprovalReque
     .run();
 
   return db.select().from(approvalRequests).where(eq(approvalRequests.id, changeId)).get() as ApprovalRequestRecord;
+}
+
+export function recordVerifyResult(input: Omit<VerifyResultRecord, 'id' | 'createdAt'>) {
+  const db = getDb();
+  const record: VerifyResultRecord = {
+    id: crypto.randomUUID(),
+    sessionId: input.sessionId,
+    action: input.action,
+    command: input.command,
+    success: input.success,
+    stdout: input.stdout,
+    stderr: input.stderr,
+    createdAt: new Date(),
+  };
+
+  db.insert(verifyResults).values(record).run();
+  return record;
 }

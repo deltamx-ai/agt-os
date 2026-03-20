@@ -91,3 +91,14 @@ export const approvalRequests = sqliteTable("approval_requests", {
   decision: text("decision"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+export const verifyResults = sqliteTable("verify_results", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull().references(() => sessions.id),
+  action: text("action").notNull(),
+  command: text("command").notNull(),
+  success: integer("success", { mode: "boolean" }).notNull(),
+  stdout: text("stdout").notNull(),
+  stderr: text("stderr").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});

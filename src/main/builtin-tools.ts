@@ -6,7 +6,7 @@ import { tool, type StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { assertToolPathAccess } from './tool-permissions';
 import { getCurrentAgentSessionId } from './agent-runtime';
-import { queuePendingChange } from './workbench-state';
+import { queuePendingChange, recordVerifyResult } from './workbench-state';
 
 const execFileAsync = promisify(execFile);
 const WORKSPACE_ROOT = process.cwd();
@@ -263,6 +263,11 @@ export function createBuiltinTools(): StructuredTool[] {
     async ({ action }) => {
       const access = await assertToolPathAccess('verify_workspace', '.');
       const { command, args } = detectVerifyCommand(action);
+      const sessionId = getCurrentAgentSessionId();
+      if (!sessionId) {
+        throw new Error('No active session for workspace verify');
+      }
+      const commandText = [command, ...args].join(' ');
 
       try {
         const { stdout, stderr } = await execFileAsync(command, args, {
@@ -271,11 +276,20 @@ export function createBuiltinTools(): StructuredTool[] {
           maxBuffer: 1024 * 1024,
         });
 
+        recordVerifyResult({
+          sessionId,
+          action,
+          command: commandText,
+          success: true,
+          stdout: stdout.trim(),
+          stderr: stderr.trim(),
+        });
+
         return JSON.stringify({
           tool: 'verify_workspace',
           approval: access.approval,
           action,
-          command: [command, ...args].join(' '),
+          command: commandText,
           success: true,
           stdout: stdout.trim(),
           stderr: stderr.trim(),
@@ -287,14 +301,25 @@ export function createBuiltinTools(): StructuredTool[] {
           message?: string;
         };
 
+        const stdout = executionError.stdout?.trim() || '';
+        const stderr = executionError.stderr?.trim() || executionError.message || 'Command failed';
+        recordVerifyResult({
+          sessionId,
+          action,
+          command: commandText,
+          success: false,
+          stdout,
+          stderr,
+        });
+
         return JSON.stringify({
           tool: 'verify_workspace',
           approval: access.approval,
           action,
-          command: [command, ...args].join(' '),
+          command: commandText,
           success: false,
-          stdout: executionError.stdout?.trim() || '',
-          stderr: executionError.stderr?.trim() || executionError.message || 'Command failed',
+          stdout,
+          stderr,
         });
       }
     },

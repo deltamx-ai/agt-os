@@ -70,6 +70,16 @@ interface WorkbenchSnapshot {
     decision: 'allow_once' | 'allow_session' | 'allow_always' | 'denied' | null;
     createdAt: string | number | Date;
   }>;
+  verifyResults: Array<{
+    id: string;
+    sessionId: string;
+    action: 'build' | 'lint' | 'test';
+    command: string;
+    success: boolean;
+    stdout: string;
+    stderr: string;
+    createdAt: string | number | Date;
+  }>;
   updatedAt: string | number | Date;
 }
 

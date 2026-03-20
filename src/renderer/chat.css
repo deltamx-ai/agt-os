@@ -329,6 +329,52 @@
   cursor: pointer;
 }
 
+.workbench-verify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workbench-verify-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.workbench-verify-card__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workbench-verify-card__title {
+  color: var(--text-h);
+  font-size: 14px;
+  text-transform: capitalize;
+}
+
+.workbench-verify-card__block {
+  padding: 12px 14px;
+}
+
+.workbench-verify-card__block + .workbench-verify-card__block {
+  border-top: 1px solid var(--border);
+}
+
+.workbench-verify-card pre {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px;
+  background: var(--code-bg);
+  border-radius: 10px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .tool-panel {
   margin: 12px auto 0;
   width: min(920px, calc(100% - 32px));
