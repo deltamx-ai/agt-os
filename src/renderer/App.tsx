@@ -9,6 +9,7 @@ interface Message {
   id: string;
   role: 'human' | 'ai';
   content: string;
+  toolCalls?: ToolCall[];
 }
 
 interface Session {
@@ -26,11 +27,14 @@ interface Provider {
 }
 
 interface ToolCall {
-  id: string;
+  id?: string;
+  step?: number;
   name: string;
   input?: unknown;
   output?: unknown;
-  status: 'running' | 'success' | 'aborted';
+  approval?: 'granted' | 'not_required';
+  error?: string;
+  status: 'running' | 'success' | 'aborted' | 'error';
 }
 
 // @ts-expect-error electron exposed via preload
@@ -85,9 +89,12 @@ function App() {
     const onDone = () => {
       setStreamingContent((prev) => {
         if (prev) {
+          const completedToolCalls = toolCalls.map((toolCall) =>
+            toolCall.status === 'running' ? { ...toolCall, status: 'success' as const } : toolCall
+          );
           setMessages((msgs) => [
             ...msgs,
-            { id: crypto.randomUUID(), role: 'ai', content: prev },
+            { id: crypto.randomUUID(), role: 'ai', content: prev, toolCalls: completedToolCalls },
           ]);
         }
         return '';
@@ -104,14 +111,20 @@ function App() {
     const onError = (error: string) => {
       setStreamingContent('');
       setIsStreaming(false);
-      setToolCalls((prev) =>
-        prev.map((toolCall) =>
-          toolCall.status === 'running' ? { ...toolCall, status: 'aborted' } : toolCall
-        )
+      const failedToolCalls = toolCalls.map((toolCall) =>
+        toolCall.status === 'running'
+          ? { ...toolCall, status: 'error' as const, error }
+          : toolCall
       );
+      setToolCalls(failedToolCalls);
       setMessages((msgs) => [
         ...msgs,
-        { id: crypto.randomUUID(), role: 'ai', content: `Error: ${error}` },
+        {
+          id: crypto.randomUUID(),
+          role: 'ai',
+          content: `Error: ${error}`,
+          toolCalls: failedToolCalls,
+        },
       ]);
     };
 
@@ -237,10 +250,20 @@ function App() {
             <div className="message-list__empty">Start a conversation</div>
           )}
           {messages.map((msg) => (
-            <ChatMessage key={msg.id} role={msg.role} content={msg.content} />
+            <ChatMessage
+              key={msg.id}
+              role={msg.role}
+              content={msg.content}
+              toolCalls={msg.toolCalls}
+            />
           ))}
           {isStreaming && streamingContent && (
-            <ChatMessage role="ai" content={streamingContent} isStreaming />
+            <ChatMessage
+              role="ai"
+              content={streamingContent}
+              isStreaming
+              toolCalls={toolCalls}
+            />
           )}
         </div>
         <ChatInput
