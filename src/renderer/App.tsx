@@ -339,14 +339,6 @@ function App() {
             <p>{activeSession ? 'Conversation, results, and controls for the selected task.' : `${activeSessionsCount} active tasks available.`}</p>
           </div>
         </section>
-        <WorkbenchPanel
-          snapshot={workbench}
-          onApplyChange={handleApplyChange}
-          onRejectChange={handleRejectChange}
-          onResolveApproval={handleResolveApproval}
-          onResumeTask={handleResumeTask}
-          canResume={!isStreaming}
-        />
         <section className="chat-shell">
           <div className="message-list" ref={messageListRef}>
             {messages.length === 0 && !isStreaming && (
@@ -369,7 +361,17 @@ function App() {
               />
             )}
           </div>
-          <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
+          <aside className="chat-inspector">
+            <WorkbenchPanel
+              snapshot={workbench}
+              onApplyChange={handleApplyChange}
+              onRejectChange={handleRejectChange}
+              onResolveApproval={handleResolveApproval}
+              onResumeTask={handleResumeTask}
+              canResume={!isStreaming}
+            />
+            <ToolPanel toolCalls={toolCalls} isStreaming={isStreaming} />
+          </aside>
         </section>
         <ChatInput
           onSend={handleSend}

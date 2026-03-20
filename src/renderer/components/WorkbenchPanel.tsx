@@ -26,8 +26,8 @@ function WorkbenchPanel({
     <section className="workbench-panel">
       <div className="workbench-panel__header">
         <div>
-          <h3>Task Plan</h3>
-          <p>{snapshot.lastUserMessage || 'No active task yet.'}</p>
+          <h3>Execution Panel</h3>
+          <p>{snapshot.lastUserMessage || 'No active execution yet.'}</p>
         </div>
         <div className="workbench-panel__header-actions">
           {snapshot.lastUserMessage && canResume ? (
@@ -39,22 +39,6 @@ function WorkbenchPanel({
             {snapshot.runStatus}
           </span>
         </div>
-      </div>
-
-      <div className="workbench-plan">
-        {snapshot.steps.map((step, index) => (
-          <div className="workbench-step" key={step.id}>
-            <div className={`workbench-step__index workbench-step__index--${step.status}`}>
-              {index + 1}
-            </div>
-            <div className="workbench-step__body">
-              <div className="workbench-step__label">{step.label}</div>
-              <div className={`workbench-step__status workbench-step__status--${step.status}`}>
-                {step.status.replace('_', ' ')}
-              </div>
-            </div>
-          </div>
-        ))}
       </div>
 
       <div className="workbench-section">

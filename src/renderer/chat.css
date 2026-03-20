@@ -225,13 +225,21 @@
   min-height: 0;
 }
 
+.chat-inspector {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .workbench-panel {
-  margin: 12px auto 0;
-  width: min(1240px, calc(100% - 32px));
+  margin: 0;
+  width: 100%;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: color-mix(in srgb, var(--bg) 95%, var(--accent-bg) 5%);
   overflow: hidden;
+  align-self: start;
 }
 
 .workbench-panel__header {
@@ -279,68 +287,21 @@
 }
 
 .workbench-panel__badge--running,
-.workbench-step__status--in_progress,
-.workbench-step__index--in_progress {
+.workbench-change-card__status--pending {
   color: #b7791f;
 }
 
 .workbench-panel__badge--completed,
-.workbench-step__status--completed,
-.workbench-step__index--completed {
+.workbench-change-card__status--approved,
+.workbench-change-card__status--applied {
   color: #2f855a;
 }
 
 .workbench-panel__badge--error,
-.workbench-step__status--error,
-.workbench-step__index--error {
+.workbench-change-card__status--error,
+.workbench-change-card__status--denied,
+.workbench-change-card__status--rejected {
   color: #c53030;
-}
-
-.workbench-plan {
-  display: flex;
-  flex-direction: column;
-  padding: 6px 0;
-}
-
-.workbench-step {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 18px;
-}
-
-.workbench-step + .workbench-step {
-  border-top: 1px solid var(--border);
-}
-
-.workbench-step__index {
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.workbench-step__body {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.workbench-step__label {
-  color: var(--text-h);
-  font-size: 14px;
-}
-
-.workbench-step__status {
-  font-size: 12px;
-  text-transform: capitalize;
 }
 
 .workbench-section {
