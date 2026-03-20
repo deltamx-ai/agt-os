@@ -263,6 +263,21 @@ app.whenReady().then(async () => {
     return db.select().from(sessions).orderBy(desc(sessions.createdAt)).all();
   });
 
+  ipcMain.handle('session:update-title', (_event, { sessionId, title }: { sessionId: string; title: string }) => {
+    const db = getDb();
+    const nextTitle = title.trim();
+    if (!nextTitle) {
+      throw new Error('Session title cannot be empty');
+    }
+
+    db.update(sessions)
+      .set({ title: nextTitle })
+      .where(eq(sessions.id, sessionId))
+      .run();
+
+    return db.select().from(sessions).where(eq(sessions.id, sessionId)).get();
+  });
+
   ipcMain.handle('session:messages', (_event, sessionId: string) => {
     const db = getDb();
     return db

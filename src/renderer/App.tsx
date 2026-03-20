@@ -16,6 +16,7 @@ interface Message {
 interface Session {
   id: string;
   title: string;
+  archivedAt?: string | number | Date | null;
 }
 
 interface Provider {
@@ -103,6 +104,23 @@ function App() {
     }
   }, []);
 
+  const loadWorkbench = useCallback((sessionId: string | null) => {
+    if (!sessionId) {
+      setWorkbench(null);
+      return;
+    }
+
+    ipc.invoke('workbench:get', sessionId).then((snapshot: WorkbenchSnapshot) => {
+      setWorkbench(snapshot);
+    });
+  }, []);
+
+  const refreshSessions = useCallback(async () => {
+    const list = await ipc.invoke('session:list');
+    setSessions(list);
+    return list as Session[];
+  }, []);
+
   // Check if provider is configured
   useEffect(() => {
     ipc.invoke('provider:list').then((providers: unknown[]) => {
@@ -112,10 +130,8 @@ function App() {
 
   // Load sessions
   useEffect(() => {
-    ipc.invoke('session:list').then((list: Session[]) => {
-      setSessions(list);
-    });
-  }, []);
+    refreshSessions();
+  }, [refreshSessions]);
 
   // Load messages when session changes
   useEffect(() => {
@@ -249,7 +265,7 @@ function App() {
       const title = text.slice(0, 30) + (text.length > 30 ? '...' : '');
       const session: Session = await ipc.invoke('session:create', title);
       sessionId = session.id;
-      setSessions((prev) => [session, ...prev]);
+      await refreshSessions();
       setActiveSessionId(sessionId);
     }
 
@@ -292,6 +308,16 @@ function App() {
   const handleOpenSettings = () => {
     ipc.invoke('settings:open');
   };
+
+  const handleRenameSession = useCallback((sessionId: string, title: string) => {
+    ipc.invoke('session:update-title', { sessionId, title }).then(async (updated: Session | null) => {
+      if (!updated) {
+        return;
+      }
+
+      await refreshSessions();
+    });
+  }, [refreshSessions]);
 
   const handleApplyChange = useCallback((changeId: string) => {
     if (!activeSessionId) return;
@@ -344,6 +370,7 @@ function App() {
         onSelectSession={handleSelectSession}
         onNewChat={handleNewChat}
         onOpenSettings={handleOpenSettings}
+        onRenameSession={handleRenameSession}
       />
       <main className="chat-main">
         <WorkbenchPanel
@@ -388,13 +415,3 @@ function App() {
 }
 
 export default App;
-  const loadWorkbench = useCallback((sessionId: string | null) => {
-    if (!sessionId) {
-      setWorkbench(null);
-      return;
-    }
-
-    ipc.invoke('workbench:get', sessionId).then((snapshot: WorkbenchSnapshot) => {
-      setWorkbench(snapshot);
-    });
-  }, []);

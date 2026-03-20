@@ -3,6 +3,7 @@ import React from 'react';
 interface Session {
   id: string;
   title: string;
+  archivedAt?: string | number | Date | null;
 }
 
 interface SidebarProps {
@@ -11,6 +12,7 @@ interface SidebarProps {
   onSelectSession: (id: string) => void;
   onNewChat: () => void;
   onOpenSettings: () => void;
+  onRenameSession: (id: string, title: string) => void;
 }
 
 function Sidebar({
@@ -19,7 +21,25 @@ function Sidebar({
   onSelectSession,
   onNewChat,
   onOpenSettings,
+  onRenameSession,
 }: SidebarProps) {
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = React.useState('');
+
+  const startRename = (session: Session) => {
+    setEditingId(session.id);
+    setDraftTitle(session.title);
+  };
+
+  const commitRename = () => {
+    if (!editingId) return;
+    const nextTitle = draftTitle.trim();
+    if (!nextTitle) return;
+    onRenameSession(editingId, nextTitle);
+    setEditingId(null);
+    setDraftTitle('');
+  };
+
   return (
     <aside className="sidebar">
       <button className="sidebar__new-btn" onClick={onNewChat}>
@@ -30,9 +50,43 @@ function Sidebar({
           <div
             key={s.id}
             className={`sidebar__item ${s.id === activeSessionId ? 'sidebar__item--active' : ''}`}
-            onClick={() => onSelectSession(s.id)}
           >
-            {s.title}
+            {editingId === s.id ? (
+              <input
+                className="sidebar__rename-input"
+                value={draftTitle}
+                autoFocus
+                onChange={(event) => setDraftTitle(event.target.value)}
+                onBlur={commitRename}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    commitRename();
+                  }
+
+                  if (event.key === 'Escape') {
+                    setEditingId(null);
+                    setDraftTitle('');
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <button
+                  className="sidebar__item-title"
+                  type="button"
+                  onClick={() => onSelectSession(s.id)}
+                >
+                  {s.title}
+                </button>
+                <button
+                  className="sidebar__item-action"
+                  type="button"
+                  onClick={() => startRename(s)}
+                >
+                  Rename
+                </button>
+              </>
+            )}
           </div>
         ))}
       </div>
