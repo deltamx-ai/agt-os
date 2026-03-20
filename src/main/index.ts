@@ -8,9 +8,17 @@ import { runAgent, abortAgent } from './agent';
 import { sessions, messages } from '../shared/schema';
 
 let mainWindow: BrowserWindow | null = null;
+let settingsWindow: BrowserWindow | null = null;
 
 const pluginsPath = join(app.getPath('userData'), 'plugins');
 const loader = new PluginLoader(pluginsPath);
+
+function serializeTools() {
+  return loader.getTools().map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+  }));
+}
 
 async function createWindow() {
   mainWindow = new BrowserWindow({
@@ -30,6 +38,40 @@ async function createWindow() {
   }
 }
 
+async function createSettingsWindow() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.focus();
+    return settingsWindow;
+  }
+
+  settingsWindow = new BrowserWindow({
+    width: 960,
+    height: 760,
+    minWidth: 760,
+    minHeight: 560,
+    title: 'Agt-OS Settings',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+
+  settingsWindow.on('closed', () => {
+    settingsWindow = null;
+  });
+
+  if (process.env.VITE_DEV_SERVER_URL) {
+    settingsWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}?window=settings`);
+  } else {
+    settingsWindow.loadFile(join(__dirname, '../renderer/index.html'), {
+      query: { window: 'settings' },
+    });
+  }
+
+  return settingsWindow;
+}
+
 app.whenReady().then(async () => {
   initDatabase();
   await loader.loadPlugins();
@@ -37,7 +79,16 @@ app.whenReady().then(async () => {
 
   // Tool listing
   ipcMain.handle('get-tools', () => {
-    return loader.getTools().map((t) => ({ name: t.name, description: t.description }));
+    return serializeTools();
+  });
+
+  ipcMain.handle('plugins:refresh', async () => {
+    await loader.loadPlugins();
+    return serializeTools();
+  });
+
+  ipcMain.handle('settings:open', () => {
+    return createSettingsWindow();
   });
 
   // Provider management

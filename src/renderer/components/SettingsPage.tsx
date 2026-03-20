@@ -22,40 +22,38 @@ function SettingsPage() {
   const [, setProviders] = React.useState<Provider[]>([]);
   const [tools, setTools] = React.useState<ToolDefinition[]>([]);
   const [toolsLoading, setToolsLoading] = React.useState(false);
+  const [toolsRefreshing, setToolsRefreshing] = React.useState(false);
   const [toolsError, setToolsError] = React.useState('');
+
+  const loadTools = React.useCallback(async (mode: 'load' | 'refresh' = 'load') => {
+    if (mode === 'refresh') {
+      setToolsRefreshing(true);
+    } else {
+      setToolsLoading(true);
+    }
+    setToolsError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const nextTools = await window.electron.ipcRenderer.invoke(
+        mode === 'refresh' ? 'plugins:refresh' : 'get-tools'
+      );
+      setTools(nextTools);
+    } catch (error: unknown) {
+      setToolsError(error instanceof Error ? error.message : 'Failed to load tools');
+    } finally {
+      if (mode === 'refresh') {
+        setToolsRefreshing(false);
+      } else {
+        setToolsLoading(false);
+      }
+    }
+  }, []);
 
   React.useEffect(() => {
     if (activeTab !== 'tools') return;
-
-    let cancelled = false;
-
-    async function loadTools() {
-      setToolsLoading(true);
-      setToolsError('');
-
-      try {
-        // @ts-expect-error electron exposed via preload
-        const nextTools = await window.electron.ipcRenderer.invoke('get-tools');
-        if (!cancelled) {
-          setTools(nextTools);
-        }
-      } catch (error: unknown) {
-        if (!cancelled) {
-          setToolsError(error instanceof Error ? error.message : 'Failed to load tools');
-        }
-      } finally {
-        if (!cancelled) {
-          setToolsLoading(false);
-        }
-      }
-    }
-
     loadTools();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab]);
+  }, [activeTab, loadTools]);
 
   return (
     <div className="settings-page">
@@ -91,12 +89,24 @@ function SettingsPage() {
           {activeTab === 'tools' && (
             <div className="settings-tools">
               <div className="settings-placeholder">
-                <div className="settings-placeholder__eyebrow">Tools</div>
-                <h2>Loaded tools</h2>
-                <p>
-                  This page shows the tools currently loaded by the app. Refresh controls and
-                  plugin lifecycle actions will be added next.
-                </p>
+                <div className="settings-placeholder__top">
+                  <div>
+                    <div className="settings-placeholder__eyebrow">Tools</div>
+                    <h2>Loaded tools</h2>
+                    <p>
+                      This page shows the tools currently loaded by the app. Plugin lifecycle
+                      actions beyond refresh will be added next.
+                    </p>
+                  </div>
+                  <button
+                    className="settings-placeholder__action"
+                    type="button"
+                    onClick={() => loadTools('refresh')}
+                    disabled={toolsRefreshing}
+                  >
+                    {toolsRefreshing ? 'Refreshing...' : 'Refresh Plugins'}
+                  </button>
+                </div>
               </div>
 
               <div className="tool-registry">

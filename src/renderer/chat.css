@@ -460,6 +460,13 @@
   background: color-mix(in srgb, var(--bg) 96%, var(--code-bg) 4%);
 }
 
+.settings-placeholder__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .settings-placeholder__eyebrow {
   display: inline-flex;
   align-items: center;
@@ -480,6 +487,25 @@
 .settings-placeholder p {
   color: var(--text);
   max-width: 56ch;
+}
+
+.settings-placeholder__action {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-h);
+  border-radius: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-placeholder__action:hover {
+  background: var(--accent-bg);
+}
+
+.settings-placeholder__action:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .tool-registry {
@@ -718,6 +744,10 @@
 
   .settings-page__body {
     grid-template-columns: 1fr;
+  }
+
+  .settings-placeholder__top {
+    flex-direction: column;
   }
 
   .provider-manager {
