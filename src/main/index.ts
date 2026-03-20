@@ -4,6 +4,7 @@ import { join } from 'path';
 import { eq, desc } from 'drizzle-orm';
 import { initDatabase, getDb } from './db';
 import { PluginLoader } from './plugin-loader';
+import { createBuiltinTools } from './builtin-tools';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
 import { runAgent, abortAgent } from './agent';
 import { sessions, messages } from '../shared/schema';
@@ -15,9 +16,14 @@ let pluginReloadTimer: NodeJS.Timeout | null = null;
 
 const pluginsPath = join(app.getPath('userData'), 'plugins');
 const loader = new PluginLoader(pluginsPath);
+const builtinTools = createBuiltinTools();
+
+function getAvailableTools() {
+  return [...builtinTools, ...loader.getTools()];
+}
 
 function serializeTools() {
-  return loader.getTools().map((tool) => ({
+  return getAvailableTools().map((tool) => ({
     name: tool.name,
     description: tool.description,
   }));
@@ -172,7 +178,7 @@ app.whenReady().then(async () => {
   // Agent communication
   ipcMain.on('agent:send', (_event, { sessionId, message }) => {
     if (!mainWindow) return;
-    runAgent(sessionId, message, mainWindow, loader.getTools());
+    runAgent(sessionId, message, mainWindow, getAvailableTools());
   });
 
   ipcMain.on('agent:abort', () => {
