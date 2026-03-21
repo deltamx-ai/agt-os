@@ -11,6 +11,10 @@ interface ModelOption {
 
 type CopilotAuthMode = 'token' | 'device';
 
+interface ProviderConfig {
+  copilotClientId?: string;
+}
+
 function getDefaultModel(providerType: string) {
   switch (providerType) {
     case 'openai':
@@ -62,6 +66,15 @@ function ProviderSetup({ onComplete }: ProviderSetupProps) {
     setModelOptions([]);
     setDeviceAuthState(null);
   }, [providerType]);
+
+  React.useEffect(() => {
+    // @ts-expect-error electron exposed via preload
+    window.electron.ipcRenderer.invoke('provider:get-config').then((config: ProviderConfig) => {
+      if (config.copilotClientId) {
+        setClientId(config.copilotClientId);
+      }
+    }).catch(() => {});
+  }, []);
 
   const handleFetchModels = async () => {
     if (providerType !== 'copilot' || !apiKey.trim()) {

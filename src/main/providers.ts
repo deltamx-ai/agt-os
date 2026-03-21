@@ -13,6 +13,10 @@ function getKeysPath() {
   return join(app.getPath('userData'), 'provider-keys.json');
 }
 
+function getProviderConfigPath() {
+  return join(app.getPath('userData'), 'provider-config.json');
+}
+
 function readKeys(): Record<string, string> {
   const keysPath = getKeysPath();
   if (!fs.existsSync(keysPath)) return {};
@@ -25,6 +29,25 @@ function readKeys(): Record<string, string> {
 
 function writeKeys(keys: Record<string, string>) {
   fs.writeFileSync(getKeysPath(), JSON.stringify(keys, null, 2), 'utf-8');
+}
+
+function readProviderConfig(): {
+  copilotClientId?: string;
+} {
+  const configPath = getProviderConfigPath();
+  if (!fs.existsSync(configPath)) return {};
+
+  try {
+    return JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+  } catch {
+    return {};
+  }
+}
+
+function writeProviderConfig(config: {
+  copilotClientId?: string;
+}) {
+  fs.writeFileSync(getProviderConfigPath(), JSON.stringify(config, null, 2), 'utf-8');
 }
 
 function encryptKey(apiKey: string): string {
@@ -106,6 +129,22 @@ export function deleteProvider(id: string) {
   const keys = readKeys();
   delete keys[id];
   writeKeys(keys);
+}
+
+export function getProviderConfig() {
+  return readProviderConfig();
+}
+
+export function updateProviderConfig(config: {
+  copilotClientId?: string;
+}) {
+  const current = readProviderConfig();
+  const next = {
+    ...current,
+    copilotClientId: config.copilotClientId?.trim() || '',
+  };
+  writeProviderConfig(next);
+  return next;
 }
 
 export async function listCopilotModels(apiKey: string) {

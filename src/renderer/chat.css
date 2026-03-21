@@ -1388,6 +1388,16 @@
   cursor: default;
 }
 
+.provider-form__inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.provider-form__inline input {
+  flex: 1;
+}
+
 .provider-form__error {
   color: #e53e3e;
   font-size: 13px;

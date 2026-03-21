@@ -14,6 +14,10 @@ interface ProviderManagerProps {
   variant?: 'modal' | 'page';
 }
 
+interface ProviderConfig {
+  copilotClientId?: string;
+}
+
 interface ModelOption {
   id: string;
   label: string;
@@ -59,6 +63,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
   const [copilotAuthMode, setCopilotAuthMode] = useState<CopilotAuthMode>('device');
   const [apiKey, setApiKey] = useState('');
   const [clientId, setClientId] = useState('');
+  const [savedConfig, setSavedConfig] = useState<ProviderConfig>({});
   const [model, setModel] = useState(getDefaultModel('anthropic'));
   const [baseUrl, setBaseUrl] = useState('');
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
@@ -90,8 +95,22 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
     }
   }
 
+  async function loadProviderConfig() {
+    try {
+      // @ts-expect-error electron exposed via preload
+      const config = await window.electron.ipcRenderer.invoke('provider:get-config') as ProviderConfig;
+      setSavedConfig(config);
+      if (config.copilotClientId) {
+        setClientId(config.copilotClientId);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load provider config');
+    }
+  }
+
   useEffect(() => {
     loadProviders();
+    loadProviderConfig();
   }, []);
 
   useEffect(() => {
@@ -198,7 +217,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
       });
 
       setApiKey('');
-      setClientId('');
+      setClientId(savedConfig.copilotClientId || '');
       setBaseUrl('');
       setDeviceAuthState(null);
       await loadProviders();
@@ -230,6 +249,20 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
       await loadProviders();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to delete provider');
+    }
+  };
+
+  const handleSaveClientId = async () => {
+    setError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const nextConfig = await window.electron.ipcRenderer.invoke('provider:update-config', {
+        copilotClientId: clientId,
+      }) as ProviderConfig;
+      setSavedConfig(nextConfig);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to save Copilot client ID');
     }
   };
 
@@ -288,6 +321,25 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
         <section className="provider-card">
           <div className="provider-card__title">Add Provider</div>
           <form className="provider-form" onSubmit={handleSubmit}>
+            <label>
+              Saved Copilot Client ID
+              <div className="provider-form__inline">
+                <input
+                  type="text"
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                  placeholder="Iv1...."
+                />
+                <button
+                  className="provider-form__secondary"
+                  type="button"
+                  onClick={handleSaveClientId}
+                >
+                  Save
+                </button>
+              </div>
+            </label>
+
             <label>
               Provider
               <select value={providerType} onChange={(e) => setProviderType(e.target.value)}>

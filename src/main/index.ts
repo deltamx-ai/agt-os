@@ -13,8 +13,17 @@ import {
   resolveToolApproval,
   updateToolPermission,
 } from './tool-permissions';
-import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
-import { listCopilotModels, pollCopilotDeviceAuth, startCopilotDeviceAuth } from './providers';
+import {
+  addProvider,
+  deleteProvider,
+  getProviderConfig,
+  getProviders,
+  listCopilotModels,
+  pollCopilotDeviceAuth,
+  setActiveProvider,
+  startCopilotDeviceAuth,
+  updateProviderConfig,
+} from './providers';
 import { runAgent, abortAgent } from './agent';
 import {
   traceLogs,
@@ -259,6 +268,14 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('provider:set-active', (_event, id: string) => {
     setActiveProvider(id);
+  });
+
+  ipcMain.handle('provider:get-config', () => {
+    return getProviderConfig();
+  });
+
+  ipcMain.handle('provider:update-config', (_event, config: { copilotClientId?: string }) => {
+    return updateProviderConfig(config);
   });
 
   ipcMain.handle('provider:list-copilot-models', async (_event, { apiKey }: { apiKey: string }) => {
