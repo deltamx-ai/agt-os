@@ -43,7 +43,7 @@ function WorkbenchPanel({
         <div className="workbench-panel__header">
           <div>
             <h3>Task Actions</h3>
-            <p>{snapshot?.lastUserMessage || 'Runtime details for the current task.'}</p>
+            <p>{snapshot?.latestTaskRun?.userMessage || snapshot?.lastUserMessage || 'Runtime details for the current task.'}</p>
           </div>
           <div className="workbench-panel__header-actions">
             {snapshot?.lastUserMessage && canResume ? (
@@ -51,7 +51,11 @@ function WorkbenchPanel({
                 Resume Last Task
               </button>
             ) : null}
-            {snapshot ? (
+            {snapshot?.latestTaskRun ? (
+              <span className={`workbench-panel__badge workbench-panel__badge--${snapshot.latestTaskRun.status === 'aborted' ? 'error' : snapshot.latestTaskRun.status}`}>
+                {snapshot.latestTaskRun.status}
+              </span>
+            ) : snapshot ? (
               <span className={`workbench-panel__badge workbench-panel__badge--${snapshot.runStatus}`}>
                 {snapshot.runStatus}
               </span>

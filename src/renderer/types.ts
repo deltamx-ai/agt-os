@@ -87,6 +87,7 @@ export interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  latestTaskRun: TaskRun | null;
   pendingChanges: PendingChangeRecord[];
   pendingApprovals: ApprovalRequestRecord[];
   verifyResults: VerifyResultRecord[];

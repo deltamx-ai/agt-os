@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { approvalRequests, pendingChanges, sessionWorkbenchStates, verifyResults } from '../shared/schema';
+import { approvalRequests, pendingChanges, sessionWorkbenchStates, taskRuns, verifyResults } from '../shared/schema';
 
 export interface WorkbenchStep {
   id: string;
@@ -16,6 +16,15 @@ export interface WorkbenchSnapshot {
   currentStep: string | null;
   steps: WorkbenchStep[];
   lastUserMessage: string | null;
+  latestTaskRun: {
+    id: string;
+    status: 'running' | 'completed' | 'error' | 'aborted';
+    userMessage: string;
+    assistantMessage?: string | null;
+    errorMessage?: string | null;
+    startedAt: Date;
+    completedAt?: Date | null;
+  } | null;
   pendingApprovals: ApprovalRequestRecord[];
   pendingChanges: PendingChangeRecord[];
   verifyResults: VerifyResultRecord[];
@@ -77,6 +86,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
       currentStep: null,
       steps: cloneDefaultSteps(),
       lastUserMessage: null,
+      latestTaskRun: null,
       pendingApprovals: [],
       pendingChanges: [],
       verifyResults: [],
@@ -85,22 +95,43 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
   }
 
   const db = getDb();
+  const latestTaskRun = db
+    .select()
+    .from(taskRuns)
+    .where(eq(taskRuns.sessionId, sessionId))
+    .orderBy(desc(taskRuns.startedAt))
+    .get();
   const approvalRows = db
     .select()
     .from(approvalRequests)
-    .where(eq(approvalRequests.sessionId, sessionId))
+    .where(
+      eq(
+        latestTaskRun?.id ? approvalRequests.taskRunId : approvalRequests.sessionId,
+        latestTaskRun?.id || sessionId
+      )
+    )
     .orderBy(desc(approvalRequests.createdAt))
     .all() as ApprovalRequestRecord[];
   const pendingChangeRows = db
     .select()
     .from(pendingChanges)
-    .where(eq(pendingChanges.sessionId, sessionId))
+    .where(
+      eq(
+        latestTaskRun?.id ? pendingChanges.taskRunId : pendingChanges.sessionId,
+        latestTaskRun?.id || sessionId
+      )
+    )
     .orderBy(desc(pendingChanges.createdAt))
     .all() as PendingChangeRecord[];
   const verifyResultRows = db
     .select()
     .from(verifyResults)
-    .where(eq(verifyResults.sessionId, sessionId))
+    .where(
+      eq(
+        latestTaskRun?.id ? verifyResults.taskRunId : verifyResults.sessionId,
+        latestTaskRun?.id || sessionId
+      )
+    )
     .orderBy(desc(verifyResults.createdAt))
     .limit(10)
     .all() as VerifyResultRecord[];
@@ -111,6 +142,7 @@ function normalizeRow(sessionId: string, row?: typeof sessionWorkbenchStates.$in
     currentStep: row.currentStep,
     steps: Array.isArray(row.steps) ? row.steps as WorkbenchStep[] : cloneDefaultSteps(),
     lastUserMessage: row.lastUserMessage,
+    latestTaskRun: latestTaskRun || null,
     pendingApprovals: approvalRows,
     pendingChanges: pendingChangeRows,
     verifyResults: verifyResultRows,

@@ -6,6 +6,7 @@ import {
   pendingChanges,
   sessions,
   sessionWorkbenchStates,
+  taskRuns,
   traceLogs,
   verifyResults,
 } from '../shared/schema';
@@ -85,8 +86,23 @@ export function buildSessionExport(sessionId: string) {
     throw new Error('Session not found');
   }
 
+  const runs = db
+    .select()
+    .from(taskRuns)
+    .where(eq(taskRuns.sessionId, sessionId))
+    .orderBy(desc(taskRuns.startedAt))
+    .all();
+
   return {
     session,
+    taskRuns: runs.map((taskRun) => ({
+      run: taskRun,
+      messages: db.select().from(messages).where(eq(messages.taskRunId, taskRun.id)).orderBy(messages.createdAt).all(),
+      traceLogs: db.select().from(traceLogs).where(eq(traceLogs.taskRunId, taskRun.id)).orderBy(traceLogs.createdAt).all(),
+      pendingChanges: db.select().from(pendingChanges).where(eq(pendingChanges.taskRunId, taskRun.id)).orderBy(pendingChanges.createdAt).all(),
+      approvalRequests: db.select().from(approvalRequests).where(eq(approvalRequests.taskRunId, taskRun.id)).orderBy(approvalRequests.createdAt).all(),
+      verifyResults: db.select().from(verifyResults).where(eq(verifyResults.taskRunId, taskRun.id)).orderBy(verifyResults.createdAt).all(),
+    })),
     messages: listSessionMessages(sessionId),
     traceLogs: db
       .select()
