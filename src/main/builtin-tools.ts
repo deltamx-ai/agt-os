@@ -5,7 +5,7 @@ import { promisify } from 'util';
 import { tool, type StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { assertToolPathAccess } from './tool-permissions';
-import { getCurrentAgentSessionId } from './agent-runtime';
+import { getCurrentAgentSessionId, getCurrentTaskRunId } from './agent-runtime';
 import { queuePendingChange, recordVerifyResult } from './workbench-state';
 
 const execFileAsync = promisify(execFile);
@@ -230,6 +230,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
       const pendingChange = queuePendingChange({
         sessionId,
+        taskRunId: getCurrentTaskRunId(),
         toolName: 'edit_workspace',
         targetPath: access.resolvedPath,
         originalContent: currentContent,
@@ -278,6 +279,7 @@ export function createBuiltinTools(): StructuredTool[] {
 
         recordVerifyResult({
           sessionId,
+          taskRunId: getCurrentTaskRunId(),
           action,
           command: commandText,
           success: true,
@@ -305,6 +307,7 @@ export function createBuiltinTools(): StructuredTool[] {
         const stderr = executionError.stderr?.trim() || executionError.message || 'Command failed';
         recordVerifyResult({
           sessionId,
+          taskRunId: getCurrentTaskRunId(),
           action,
           command: commandText,
           success: false,

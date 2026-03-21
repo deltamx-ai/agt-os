@@ -25,6 +25,7 @@ export interface WorkbenchSnapshot {
 export interface PendingChangeRecord {
   id: string;
   sessionId: string;
+  taskRunId: string | null;
   toolName: string;
   targetPath: string;
   originalContent: string;
@@ -36,6 +37,7 @@ export interface PendingChangeRecord {
 export interface ApprovalRequestRecord {
   id: string;
   sessionId: string | null;
+  taskRunId: string | null;
   toolName: string;
   targetPath: string;
   allowedPath: string;
@@ -47,6 +49,7 @@ export interface ApprovalRequestRecord {
 export interface VerifyResultRecord {
   id: string;
   sessionId: string;
+  taskRunId: string | null;
   action: 'build' | 'lint' | 'test';
   command: string;
   success: boolean;
@@ -234,6 +237,7 @@ export function failWorkbenchRun(sessionId: string, stepId?: string | null) {
 
 export function queuePendingChange(input: {
   sessionId: string;
+  taskRunId?: string | null;
   toolName: string;
   targetPath: string;
   originalContent: string;
@@ -243,6 +247,7 @@ export function queuePendingChange(input: {
   const record: PendingChangeRecord = {
     id: crypto.randomUUID(),
     sessionId: input.sessionId,
+    taskRunId: input.taskRunId || null,
     toolName: input.toolName,
     targetPath: input.targetPath,
     originalContent: input.originalContent,
@@ -290,6 +295,7 @@ export function rejectPendingChange(changeId: string) {
 
 export function createApprovalRequest(input: {
   sessionId: string | null;
+  taskRunId?: string | null;
   toolName: string;
   targetPath: string;
   allowedPath: string;
@@ -298,6 +304,7 @@ export function createApprovalRequest(input: {
   const record: ApprovalRequestRecord = {
     id: crypto.randomUUID(),
     sessionId: input.sessionId,
+    taskRunId: input.taskRunId || null,
     toolName: input.toolName,
     targetPath: input.targetPath,
     allowedPath: input.allowedPath,
@@ -331,6 +338,7 @@ export function recordVerifyResult(input: Omit<VerifyResultRecord, 'id' | 'creat
   const record: VerifyResultRecord = {
     id: crypto.randomUUID(),
     sessionId: input.sessionId,
+    taskRunId: input.taskRunId || null,
     action: input.action,
     command: input.command,
     success: input.success,

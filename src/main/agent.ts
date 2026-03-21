@@ -10,13 +10,14 @@ import { eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { getActiveProvider } from './providers';
 import { messages as messagesTable, traceLogs } from '../shared/schema';
-import { setCurrentAgentSessionId } from './agent-runtime';
+import { setCurrentAgentSessionId, setCurrentTaskRunId } from './agent-runtime';
 import {
   completeWorkbenchRun,
   failWorkbenchRun,
   markWorkbenchStep,
   startWorkbenchRun,
 } from './workbench-state';
+import { createTaskRun, updateTaskRun } from './task-run-service';
 
 let currentController: AbortController | null = null;
 
@@ -91,9 +92,13 @@ export async function runAgent(
     status: 'running' | 'success' | 'error';
     error?: string;
   }> = [];
+  let taskRunId: string | null = null;
 
   try {
     setCurrentAgentSessionId(sessionId);
+    const taskRun = createTaskRun(sessionId, userMessage);
+    taskRunId = taskRun.id;
+    setCurrentTaskRunId(taskRun.id);
     startWorkbenchRun(sessionId, userMessage);
     const model = createModel(provider);
     const boundModel = tools.length > 0 ? model.bindTools(tools) : model;
@@ -128,6 +133,7 @@ export async function runAgent(
     db.insert(messagesTable).values({
       id: crypto.randomUUID(),
       sessionId,
+      taskRunId,
       role: 'human',
       content: userMessage,
       createdAt: new Date(),
@@ -188,6 +194,7 @@ export async function runAgent(
         db.insert(traceLogs).values({
           id: crypto.randomUUID(),
           sessionId,
+          taskRunId,
           step,
           toolName: event.name,
           content: JSON.stringify(event.data?.output ?? ''),
@@ -210,6 +217,7 @@ export async function runAgent(
       db.insert(messagesTable).values({
         id: crypto.randomUUID(),
         sessionId,
+        taskRunId,
         role: 'ai',
         content: fullContent,
         toolCalls,
@@ -219,6 +227,7 @@ export async function runAgent(
       db.insert(messagesTable).values({
         id: crypto.randomUUID(),
         sessionId,
+        taskRunId,
         role: 'ai',
         content: '',
         toolCalls,
@@ -230,6 +239,7 @@ export async function runAgent(
     db.insert(traceLogs).values({
       id: crypto.randomUUID(),
       sessionId,
+      taskRunId,
       step: step + 1,
       content: fullContent || '(empty response)',
       status: 'success',
@@ -238,6 +248,15 @@ export async function runAgent(
       createdAt: new Date(),
     }).run();
 
+    if (taskRunId) {
+      updateTaskRun(taskRunId, {
+        status: 'completed',
+        assistantMessage: fullContent || null,
+        completedAt: new Date(),
+        errorMessage: null,
+      });
+    }
+
     completeWorkbenchRun(sessionId);
 
     mainWindow.webContents.send('agent:done', { totalTokens });
@@ -245,6 +264,13 @@ export async function runAgent(
     const errorMessage = err instanceof Error ? err.message : String(err);
 
     if (errorMessage.includes('aborted')) {
+      if (taskRunId) {
+        updateTaskRun(taskRunId, {
+          status: 'aborted',
+          errorMessage,
+          completedAt: new Date(),
+        });
+      }
       failWorkbenchRun(sessionId);
       mainWindow.webContents.send('agent:done', { aborted: true });
     } else {
@@ -258,6 +284,7 @@ export async function runAgent(
       db.insert(traceLogs).values({
         id: crypto.randomUUID(),
         sessionId,
+        taskRunId,
         step: step + 1,
         content: errorMessage,
         status: 'error',
@@ -266,11 +293,21 @@ export async function runAgent(
         createdAt: new Date(),
       }).run();
 
+      if (taskRunId) {
+        updateTaskRun(taskRunId, {
+          status: 'error',
+          errorMessage,
+          assistantMessage: fullContent || null,
+          completedAt: new Date(),
+        });
+      }
+
       failWorkbenchRun(sessionId);
 
       mainWindow.webContents.send('agent:error', errorMessage);
     }
   } finally {
+    setCurrentTaskRunId(null);
     setCurrentAgentSessionId(null);
     currentController = null;
   }

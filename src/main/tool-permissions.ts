@@ -2,7 +2,7 @@ import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { approvalLogs, toolPermissions } from '../shared/schema';
-import { getCurrentAgentSessionId } from './agent-runtime';
+import { getCurrentAgentSessionId, getCurrentTaskRunId } from './agent-runtime';
 import { createApprovalRequest, resolveApprovalRequest } from './workbench-state';
 
 const WORKSPACE_ROOT = process.cwd();
@@ -64,6 +64,7 @@ async function requestToolApproval(toolName: string, targetPath: string) {
   const sessionId = getCurrentAgentSessionId();
   const request = createApprovalRequest({
     sessionId,
+    taskRunId: getCurrentTaskRunId(),
     toolName,
     targetPath: targetPath || '.',
     allowedPath: targetPath || '.',
