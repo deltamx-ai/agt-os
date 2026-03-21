@@ -6,6 +6,8 @@ import { getDb } from './db';
 import { providers } from '../shared/schema';
 
 const GITHUB_MODELS_CATALOG_URL = 'https://models.github.ai/catalog/models';
+const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
+const GITHUB_ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 
 function getKeysPath() {
   return join(app.getPath('userData'), 'provider-keys.json');
@@ -147,4 +149,104 @@ export async function listCopilotModels(apiKey: string) {
     .sort((left, right) => left.label.localeCompare(right.label));
 
   return models;
+}
+
+export async function startCopilotDeviceAuth(clientId: string) {
+  const trimmedClientId = clientId.trim();
+  if (!trimmedClientId) {
+    throw new Error('GitHub client ID is required');
+  }
+
+  const response = await fetch(GITHUB_DEVICE_CODE_URL, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      client_id: trimmedClientId,
+    }),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Failed to start GitHub device auth (${response.status}): ${detail || response.statusText}`);
+  }
+
+  const payload = await response.json() as {
+    device_code?: string;
+    user_code?: string;
+    verification_uri?: string;
+    expires_in?: number;
+    interval?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!payload.device_code || !payload.user_code || !payload.verification_uri) {
+    throw new Error(payload.error_description || payload.error || 'Invalid device auth response');
+  }
+
+  return {
+    deviceCode: payload.device_code,
+    userCode: payload.user_code,
+    verificationUri: payload.verification_uri,
+    expiresIn: payload.expires_in || 900,
+    interval: payload.interval || 5,
+  };
+}
+
+export async function pollCopilotDeviceAuth(input: {
+  clientId: string;
+  deviceCode: string;
+}) {
+  const response = await fetch(GITHUB_ACCESS_TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      client_id: input.clientId.trim(),
+      device_code: input.deviceCode,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    }),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Failed to complete GitHub device auth (${response.status}): ${detail || response.statusText}`);
+  }
+
+  const payload = await response.json() as {
+    access_token?: string;
+    token_type?: string;
+    error?: string;
+    error_description?: string;
+    interval?: number;
+  };
+
+  if (payload.access_token) {
+    return {
+      status: 'authorized' as const,
+      accessToken: payload.access_token,
+      tokenType: payload.token_type || 'bearer',
+    };
+  }
+
+  if (payload.error === 'authorization_pending') {
+    return {
+      status: 'pending' as const,
+      interval: payload.interval || 5,
+    };
+  }
+
+  if (payload.error === 'slow_down') {
+    return {
+      status: 'slow_down' as const,
+      interval: payload.interval || 10,
+    };
+  }
+
+  throw new Error(payload.error_description || payload.error || 'GitHub device auth failed');
 }

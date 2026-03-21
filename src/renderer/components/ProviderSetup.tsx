@@ -9,6 +9,8 @@ interface ModelOption {
   label: string;
 }
 
+type CopilotAuthMode = 'token' | 'device';
+
 function getDefaultModel(providerType: string) {
   switch (providerType) {
     case 'openai':
@@ -39,16 +41,26 @@ function getDefaultBaseUrl(providerType: string) {
 
 function ProviderSetup({ onComplete }: ProviderSetupProps) {
   const [providerType, setProviderType] = useState('anthropic');
+  const [copilotAuthMode, setCopilotAuthMode] = useState<CopilotAuthMode>('device');
   const [apiKey, setApiKey] = useState('');
+  const [clientId, setClientId] = useState('');
   const [model, setModel] = useState(getDefaultModel('anthropic'));
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [deviceAuthLoading, setDeviceAuthLoading] = useState(false);
+  const [deviceAuthState, setDeviceAuthState] = useState<{
+    deviceCode: string;
+    userCode: string;
+    verificationUri: string;
+    interval: number;
+  } | null>(null);
   const [error, setError] = useState('');
 
   React.useEffect(() => {
     setModel(getDefaultModel(providerType));
     setModelOptions([]);
+    setDeviceAuthState(null);
   }, [providerType]);
 
   const handleFetchModels = async () => {
@@ -72,6 +84,61 @@ function ProviderSetup({ onComplete }: ProviderSetupProps) {
       setError(err instanceof Error ? err.message : 'Failed to load Copilot models');
     } finally {
       setModelsLoading(false);
+    }
+  };
+
+  const pollForDeviceToken = async (nextClientId: string, deviceCode: string, intervalSeconds: number) => {
+    let waitSeconds = intervalSeconds;
+
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+
+      // @ts-expect-error electron exposed via preload
+      const result = await window.electron.ipcRenderer.invoke('provider:copilot-device-poll', {
+        clientId: nextClientId,
+        deviceCode,
+      }) as
+        | { status: 'pending'; interval: number }
+        | { status: 'slow_down'; interval: number }
+        | { status: 'authorized'; accessToken: string };
+
+      if (result.status === 'authorized') {
+        setApiKey(result.accessToken);
+        setDeviceAuthLoading(false);
+        return;
+      }
+
+      waitSeconds = result.interval;
+    }
+  };
+
+  const handleStartDeviceAuth = async () => {
+    if (providerType !== 'copilot' || !clientId.trim()) {
+      return;
+    }
+
+    setDeviceAuthLoading(true);
+    setError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const authState = await window.electron.ipcRenderer.invoke('provider:copilot-device-start', {
+        clientId: clientId.trim(),
+      }) as {
+        deviceCode: string;
+        userCode: string;
+        verificationUri: string;
+        interval: number;
+      };
+
+      setDeviceAuthState(authState);
+      void pollForDeviceToken(clientId.trim(), authState.deviceCode, authState.interval).catch((err: unknown) => {
+        setDeviceAuthLoading(false);
+        setError(err instanceof Error ? err.message : 'GitHub device auth failed');
+      });
+    } catch (err: unknown) {
+      setDeviceAuthLoading(false);
+      setError(err instanceof Error ? err.message : 'Failed to start GitHub device auth');
     }
   };
 
@@ -114,6 +181,19 @@ function ProviderSetup({ onComplete }: ProviderSetupProps) {
           </select>
         </label>
 
+        {providerType === 'copilot' ? (
+          <label>
+            Authentication
+            <select
+              value={copilotAuthMode}
+              onChange={(e) => setCopilotAuthMode(e.target.value as CopilotAuthMode)}
+            >
+              <option value="device">Connect with code</option>
+              <option value="token">Use token</option>
+            </select>
+          </label>
+        ) : null}
+
         <label>
           Model
           {providerType === 'copilot' && modelOptions.length > 0 ? (
@@ -141,14 +221,42 @@ function ProviderSetup({ onComplete }: ProviderSetupProps) {
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
             placeholder={providerType === 'copilot' ? 'github_pat_... or gho_...' : 'sk-...'}
+            disabled={providerType === 'copilot' && copilotAuthMode === 'device'}
           />
         </label>
 
         {providerType === 'copilot' ? (
           <>
             <div className="provider-form__hint">
-              This uses the official GitHub Models endpoint and requires a GitHub token with access to models.
+              This uses the official GitHub Models endpoint. Device auth requires a GitHub OAuth or GitHub App client ID with device flow enabled.
             </div>
+            {copilotAuthMode === 'device' ? (
+              <>
+                <label>
+                  Client ID
+                  <input
+                    type="text"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                    placeholder="Iv1...."
+                  />
+                </label>
+                <button
+                  className="provider-form__secondary"
+                  type="button"
+                  onClick={handleStartDeviceAuth}
+                  disabled={!clientId.trim() || deviceAuthLoading}
+                >
+                  {deviceAuthLoading ? 'Waiting For Authorization...' : 'Connect with GitHub'}
+                </button>
+                {deviceAuthState ? (
+                  <div className="provider-form__device">
+                    <div>Code: <strong>{deviceAuthState.userCode}</strong></div>
+                    <div>Open: {deviceAuthState.verificationUri}</div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             <button
               className="provider-form__secondary"
               type="button"

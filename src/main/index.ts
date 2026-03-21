@@ -14,7 +14,7 @@ import {
   updateToolPermission,
 } from './tool-permissions';
 import { addProvider, getProviders, deleteProvider, setActiveProvider } from './providers';
-import { listCopilotModels } from './providers';
+import { listCopilotModels, pollCopilotDeviceAuth, startCopilotDeviceAuth } from './providers';
 import { runAgent, abortAgent } from './agent';
 import {
   traceLogs,
@@ -264,6 +264,17 @@ app.whenReady().then(async () => {
   ipcMain.handle('provider:list-copilot-models', async (_event, { apiKey }: { apiKey: string }) => {
     return listCopilotModels(apiKey);
   });
+
+  ipcMain.handle('provider:copilot-device-start', async (_event, { clientId }: { clientId: string }) => {
+    return startCopilotDeviceAuth(clientId);
+  });
+
+  ipcMain.handle(
+    'provider:copilot-device-poll',
+    async (_event, { clientId, deviceCode }: { clientId: string; deviceCode: string }) => {
+      return pollCopilotDeviceAuth({ clientId, deviceCode });
+    }
+  );
 
   // Session management
   ipcMain.handle('session:create', (_event, title: string) => {

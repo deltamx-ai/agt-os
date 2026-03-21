@@ -1400,6 +1400,15 @@
   opacity: 0.8;
 }
 
+.provider-form__device {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text-h);
+  background: color-mix(in srgb, var(--bg) 94%, var(--accent-bg) 6%);
+}
+
 .provider-manager__empty {
   color: var(--text);
   opacity: 0.75;
