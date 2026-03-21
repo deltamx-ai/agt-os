@@ -5,6 +5,8 @@ import { eq } from 'drizzle-orm';
 import { getDb } from './db';
 import { providers } from '../shared/schema';
 
+const GITHUB_MODELS_CATALOG_URL = 'https://models.github.ai/catalog/models';
+
 function getKeysPath() {
   return join(app.getPath('userData'), 'provider-keys.json');
 }
@@ -102,4 +104,47 @@ export function deleteProvider(id: string) {
   const keys = readKeys();
   delete keys[id];
   writeKeys(keys);
+}
+
+export async function listCopilotModels(apiKey: string) {
+  if (!apiKey.trim()) {
+    throw new Error('GitHub token is required to load models');
+  }
+
+  const response = await fetch(GITHUB_MODELS_CATALOG_URL, {
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Failed to load Copilot models (${response.status}): ${detail || response.statusText}`);
+  }
+
+  const payload = await response.json() as unknown;
+  const rawModels = Array.isArray(payload)
+    ? payload
+    : typeof payload === 'object' && payload && 'data' in payload && Array.isArray((payload as { data?: unknown[] }).data)
+      ? (payload as { data: unknown[] }).data
+      : [];
+
+  const models = rawModels
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const candidate = item as Record<string, unknown>;
+      const id = candidate.id || candidate.name || candidate.model;
+      const label = candidate.name || candidate.id || candidate.model;
+      if (typeof id !== 'string' || typeof label !== 'string') return null;
+      return {
+        id,
+        label,
+      };
+    })
+    .filter((item): item is { id: string; label: string } => Boolean(item))
+    .sort((left, right) => left.label.localeCompare(right.label));
+
+  return models;
 }

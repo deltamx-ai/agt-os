@@ -14,6 +14,11 @@ interface ProviderManagerProps {
   variant?: 'modal' | 'page';
 }
 
+interface ModelOption {
+  id: string;
+  label: string;
+}
+
 function getDefaultModel(providerType: string) {
   switch (providerType) {
     case 'openai':
@@ -52,6 +57,8 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState(getDefaultModel('anthropic'));
   const [baseUrl, setBaseUrl] = useState('');
+  const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -79,7 +86,32 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
   useEffect(() => {
     setModel(getDefaultModel(providerType));
     setBaseUrl(getDefaultBaseUrl(providerType));
+    setModelOptions([]);
   }, [providerType]);
+
+  const handleFetchModels = async () => {
+    if (providerType !== 'copilot' || !apiKey.trim()) {
+      return;
+    }
+
+    setModelsLoading(true);
+    setError('');
+
+    try {
+      // @ts-expect-error electron exposed via preload
+      const models = await window.electron.ipcRenderer.invoke('provider:list-copilot-models', {
+        apiKey: apiKey.trim(),
+      }) as ModelOption[];
+      setModelOptions(models);
+      if (models.length > 0) {
+        setModel(models[0].id);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to load Copilot models');
+    } finally {
+      setModelsLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,12 +230,22 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
 
             <label>
               Model
-              <input
-                type="text"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder="Model name"
-              />
+              {providerType === 'copilot' && modelOptions.length > 0 ? (
+                <select value={model} onChange={(e) => setModel(e.target.value)}>
+                  {modelOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder="Model name"
+                />
+              )}
             </label>
 
             <label>
@@ -227,9 +269,19 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
             </label>
 
             {providerType === 'copilot' ? (
-              <div className="provider-form__hint">
-                Use a GitHub token that can access GitHub Models. Default endpoint is the official GitHub Models inference API.
-              </div>
+              <>
+                <div className="provider-form__hint">
+                  Use a GitHub token that can access GitHub Models. Default endpoint is the official GitHub Models inference API.
+                </div>
+                <button
+                  className="provider-form__secondary"
+                  type="button"
+                  onClick={handleFetchModels}
+                  disabled={!apiKey.trim() || modelsLoading}
+                >
+                  {modelsLoading ? 'Loading Models...' : 'Load Models'}
+                </button>
+              </>
             ) : null}
 
             {error && <div className="provider-form__error">{error}</div>}
