@@ -64,6 +64,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
   const [apiKey, setApiKey] = useState('');
   const [clientId, setClientId] = useState('');
   const [savedConfig, setSavedConfig] = useState<ProviderConfig>({});
+  const [editingSavedClientId, setEditingSavedClientId] = useState(false);
   const [model, setModel] = useState(getDefaultModel('anthropic'));
   const [baseUrl, setBaseUrl] = useState('');
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
@@ -120,6 +121,16 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
     setDeviceAuthState(null);
   }, [providerType]);
 
+  useEffect(() => {
+    if (providerType !== 'copilot' || copilotAuthMode !== 'device') {
+      setEditingSavedClientId(false);
+    }
+  }, [providerType, copilotAuthMode]);
+
+  const effectiveClientId = clientId.trim();
+  const hasSavedClientId = Boolean(savedConfig.copilotClientId?.trim());
+  const showClientIdInput = !hasSavedClientId || editingSavedClientId;
+
   const handleFetchModels = async () => {
     if (providerType !== 'copilot' || !apiKey.trim()) {
       return;
@@ -170,7 +181,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
   };
 
   const handleStartDeviceAuth = async () => {
-    if (providerType !== 'copilot' || !clientId.trim()) {
+    if (providerType !== 'copilot' || !effectiveClientId) {
       return;
     }
 
@@ -180,7 +191,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
     try {
       // @ts-expect-error electron exposed via preload
       const authState = await window.electron.ipcRenderer.invoke('provider:copilot-device-start', {
-        clientId: clientId.trim(),
+        clientId: effectiveClientId,
       }) as {
         deviceCode: string;
         userCode: string;
@@ -189,7 +200,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
       };
 
       setDeviceAuthState(authState);
-      void pollForDeviceToken(clientId.trim(), authState.deviceCode, authState.interval).catch((err: unknown) => {
+      void pollForDeviceToken(effectiveClientId, authState.deviceCode, authState.interval).catch((err: unknown) => {
         setDeviceAuthLoading(false);
         setError(err instanceof Error ? err.message : 'GitHub device auth failed');
       });
@@ -261,6 +272,8 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
         copilotClientId: clientId,
       }) as ProviderConfig;
       setSavedConfig(nextConfig);
+      setClientId(nextConfig.copilotClientId || '');
+      setEditingSavedClientId(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save Copilot client ID');
     }
@@ -410,20 +423,36 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
                 </div>
                 {copilotAuthMode === 'device' ? (
                   <>
-                    <label>
-                      Client ID
-                      <input
-                        type="text"
-                        value={clientId}
-                        onChange={(e) => setClientId(e.target.value)}
-                        placeholder="Iv1...."
-                      />
-                    </label>
+                    {showClientIdInput ? (
+                      <label>
+                        Client ID
+                        <input
+                          type="text"
+                          value={clientId}
+                          onChange={(e) => setClientId(e.target.value)}
+                          placeholder="Iv1...."
+                        />
+                      </label>
+                    ) : (
+                      <div className="provider-form__device">
+                        <div>Using saved Client ID</div>
+                        <div>{savedConfig.copilotClientId}</div>
+                      </div>
+                    )}
+                    {hasSavedClientId ? (
+                      <button
+                        className="provider-form__secondary"
+                        type="button"
+                        onClick={() => setEditingSavedClientId((current) => !current)}
+                      >
+                        {editingSavedClientId ? 'Use Saved Client ID' : 'Override Client ID'}
+                      </button>
+                    ) : null}
                     <button
                       className="provider-form__secondary"
                       type="button"
                       onClick={handleStartDeviceAuth}
-                      disabled={!clientId.trim() || deviceAuthLoading}
+                      disabled={!effectiveClientId || deviceAuthLoading}
                     >
                       {deviceAuthLoading ? 'Waiting For Authorization...' : 'Connect with GitHub'}
                     </button>
