@@ -31,6 +31,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
       session_id TEXT REFERENCES sessions(id),
+      task_run_id TEXT,
       role TEXT NOT NULL,
       content TEXT NOT NULL,
       tool_calls TEXT,
@@ -47,6 +48,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS trace_logs (
       id TEXT PRIMARY KEY,
       session_id TEXT REFERENCES sessions(id),
+      task_run_id TEXT,
       step INTEGER NOT NULL,
       tool_name TEXT,
       content TEXT NOT NULL,
@@ -83,6 +85,17 @@ export function initDatabase() {
       created_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS task_runs (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      status TEXT NOT NULL DEFAULT 'running',
+      user_message TEXT NOT NULL,
+      assistant_message TEXT,
+      error_message TEXT,
+      started_at INTEGER NOT NULL,
+      completed_at INTEGER
+    );
+
     CREATE TABLE IF NOT EXISTS session_workbench_states (
       session_id TEXT PRIMARY KEY REFERENCES sessions(id),
       run_status TEXT NOT NULL DEFAULT 'idle',
@@ -95,6 +108,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS pending_changes (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES sessions(id),
+      task_run_id TEXT,
       tool_name TEXT NOT NULL,
       target_path TEXT NOT NULL,
       original_content TEXT NOT NULL,
@@ -106,6 +120,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS approval_requests (
       id TEXT PRIMARY KEY,
       session_id TEXT REFERENCES sessions(id),
+      task_run_id TEXT,
       tool_name TEXT NOT NULL,
       target_path TEXT NOT NULL,
       allowed_path TEXT NOT NULL,
@@ -117,6 +132,7 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS verify_results (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES sessions(id),
+      task_run_id TEXT,
       action TEXT NOT NULL,
       command TEXT NOT NULL,
       success INTEGER NOT NULL,
@@ -130,6 +146,19 @@ export function initDatabase() {
   if (!sessionColumns.some((column) => column.name === 'archived_at')) {
     sqlite.exec(`ALTER TABLE sessions ADD COLUMN archived_at INTEGER`);
   }
+
+  const ensureColumn = (table: string, column: string, definition: string) => {
+    const columns = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((item) => item.name === column)) {
+      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+    }
+  };
+
+  ensureColumn('messages', 'task_run_id', 'task_run_id TEXT');
+  ensureColumn('trace_logs', 'task_run_id', 'task_run_id TEXT');
+  ensureColumn('pending_changes', 'task_run_id', 'task_run_id TEXT');
+  ensureColumn('approval_requests', 'task_run_id', 'task_run_id TEXT');
+  ensureColumn('verify_results', 'task_run_id', 'task_run_id TEXT');
 
   return db;
 }

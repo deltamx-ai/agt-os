@@ -70,6 +70,17 @@ export interface VerifyResultRecord {
   createdAt: string | number | Date;
 }
 
+export interface TaskRun {
+  id: string;
+  sessionId: string;
+  status: 'running' | 'completed' | 'error' | 'aborted';
+  userMessage: string;
+  assistantMessage?: string | null;
+  errorMessage?: string | null;
+  startedAt: string | number | Date;
+  completedAt?: string | number | Date | null;
+}
+
 export interface WorkbenchSnapshot {
   sessionId: string;
   runStatus: 'idle' | 'running' | 'completed' | 'error';
