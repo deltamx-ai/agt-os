@@ -15,7 +15,35 @@ interface ProviderManagerProps {
 }
 
 function getDefaultModel(providerType: string) {
-  return providerType === 'openai' ? 'gpt-4o-mini' : 'claude-sonnet-4-20250514';
+  switch (providerType) {
+    case 'openai':
+      return 'gpt-4o-mini';
+    case 'copilot':
+      return 'openai/gpt-4.1';
+    case 'anthropic':
+    default:
+      return 'claude-sonnet-4-20250514';
+  }
+}
+
+function getDefaultBaseUrl(providerType: string) {
+  return providerType === 'copilot' ? 'https://models.github.ai/inference' : '';
+}
+
+function getProviderName(providerType: string) {
+  switch (providerType) {
+    case 'copilot':
+      return 'GitHub Copilot';
+    case 'openai':
+      return 'OpenAI';
+    case 'anthropic':
+    default:
+      return 'Anthropic';
+  }
+}
+
+function getApiKeyPlaceholder(providerType: string) {
+  return providerType === 'copilot' ? 'github_pat_... or gho_...' : 'sk-...';
 }
 
 function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManagerProps) {
@@ -50,6 +78,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
 
   useEffect(() => {
     setModel(getDefaultModel(providerType));
+    setBaseUrl(getDefaultBaseUrl(providerType));
   }, [providerType]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -62,7 +91,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
     try {
       // @ts-expect-error electron exposed via preload
       await window.electron.ipcRenderer.invoke('provider:add', {
-        name: providerType.charAt(0).toUpperCase() + providerType.slice(1),
+        name: getProviderName(providerType),
         providerType,
         model: model.trim(),
         baseUrl: baseUrl.trim() || undefined,
@@ -163,6 +192,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
               <select value={providerType} onChange={(e) => setProviderType(e.target.value)}>
                 <option value="anthropic">Anthropic</option>
                 <option value="openai">OpenAI</option>
+                <option value="copilot">GitHub Copilot</option>
               </select>
             </label>
 
@@ -182,7 +212,7 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
                 type="text"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="Optional custom endpoint"
+                placeholder={providerType === 'copilot' ? 'https://models.github.ai/inference' : 'Optional custom endpoint'}
               />
             </label>
 
@@ -192,9 +222,15 @@ function ProviderManager({ onProvidersChange, variant = 'modal' }: ProviderManag
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-..."
+                placeholder={getApiKeyPlaceholder(providerType)}
               />
             </label>
+
+            {providerType === 'copilot' ? (
+              <div className="provider-form__hint">
+                Use a GitHub token that can access GitHub Models. Default endpoint is the official GitHub Models inference API.
+              </div>
+            ) : null}
 
             {error && <div className="provider-form__error">{error}</div>}
 

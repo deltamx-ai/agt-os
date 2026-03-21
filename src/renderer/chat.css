@@ -1378,6 +1378,13 @@
   font-size: 13px;
 }
 
+.provider-form__hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  opacity: 0.8;
+}
+
 .provider-manager__empty {
   color: var(--text);
   opacity: 0.75;

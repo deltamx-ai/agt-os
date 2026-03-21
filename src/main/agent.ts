@@ -35,6 +35,18 @@ function createModel(provider: {
   baseUrl?: string | null;
 }): BaseChatModel {
   switch (provider.providerType) {
+    case 'copilot':
+      return new ChatOpenAI({
+        openAIApiKey: provider.apiKey,
+        model: provider.model,
+        configuration: {
+          baseURL: provider.baseUrl || 'https://models.github.ai/inference',
+          defaultHeaders: {
+            'X-GitHub-Api-Version': '2022-11-28',
+          },
+        },
+        streaming: true,
+      });
     case 'openai':
       return new ChatOpenAI({
         openAIApiKey: provider.apiKey,
