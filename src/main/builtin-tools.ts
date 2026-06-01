@@ -6,7 +6,18 @@ import { tool, type StructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { assertToolPathAccess } from './tool-permissions';
 import { getCurrentAgentSessionId, getCurrentTaskRunId } from './agent-runtime';
-import { queuePendingChange, recordVerifyResult } from './workbench-state';
+import {
+  queuePendingChange,
+  recordVerifyResult,
+  recordRequirement,
+  recordQualityLog,
+  recordBugPattern,
+  createKnowledgeBase,
+  addDocumentToKB,
+} from './workbench-state';
+import { getDb } from './db';
+import { bugPatterns, documentChunks, documents, knowledgeBases, requirements } from '../shared/schema';
+import { eq, like, or, sql } from 'drizzle-orm';
 
 const execFileAsync = promisify(execFile);
 const WORKSPACE_ROOT = process.cwd();
@@ -335,7 +346,177 @@ export function createBuiltinTools(): StructuredTool[] {
     }
   );
 
-  return [searchWorkspace, readWorkspace, editWorkspace, verifyWorkspace];
+  const manageRequirements = tool(
+    async ({ action, title, content, acceptanceCriteria }) => {
+      const sessionId = getCurrentAgentSessionId();
+      const db = getDb();
+
+      if (action === 'create') {
+        const record = recordRequirement({
+          sessionId,
+          title: title!,
+          content: content!,
+          acceptanceCriteria: acceptanceCriteria || [],
+        });
+        return JSON.stringify({ tool: 'manage_requirements', action, status: 'created', id: record.id });
+      }
+
+      const results = db.select().from(requirements).where(eq(requirements.sessionId, sessionId!)).all();
+      return JSON.stringify({ tool: 'manage_requirements', action: 'list', results });
+    },
+    {
+      name: 'manage_requirements',
+      description: 'Create or list User Stories and Acceptance Criteria (AC). Use this to align development with BA requirements.',
+      schema: z.object({
+        action: z.enum(['create', 'list']).default('list'),
+        title: z.string().optional().describe('Title of the User Story'),
+        content: z.string().optional().describe('Full description of the requirement'),
+        acceptanceCriteria: z.array(z.string()).optional().describe('List of ACs (Given-When-Then)'),
+      }),
+    }
+  );
+
+  const auditCode = tool(
+    async ({ issueType, description, suggestion, fileCtx }) => {
+      const sessionId = getCurrentAgentSessionId();
+      const taskRunId = getCurrentTaskRunId();
+
+      const record = recordQualityLog({
+        sessionId,
+        taskRunId,
+        fileCtx: fileCtx || null,
+        issueType,
+        description,
+        suggestion: suggestion || null,
+      });
+
+      return JSON.stringify({ tool: 'audit_code', status: 'recorded', id: record.id });
+    },
+    {
+      name: 'audit_code',
+      description: 'Log a quality audit finding. Use this to record bugs, logic gaps, or security risks found during code review.',
+      schema: z.object({
+        issueType: z.enum(['logic_gap', 'security', 'edge_case', 'convention', 'bug']).describe('Type of the issue'),
+        description: z.string().describe('Detailed description of what is wrong'),
+        suggestion: z.string().optional().describe('How to fix the issue'),
+        fileCtx: z.string().optional().describe('The file path or code context related to the issue'),
+      }),
+    }
+  );
+
+  const manageBugPatterns = tool(
+    async ({ action, query, pattern, solution, category }) => {
+      const db = getDb();
+
+      if (action === 'record') {
+        const record = recordBugPattern({
+          pattern: pattern!,
+          solution: solution!,
+          category: category || 'general',
+        });
+        return JSON.stringify({ tool: 'manage_bug_patterns', action, status: 'recorded', id: record.id });
+      }
+
+      const results = db.select().from(bugPatterns)
+        .where(
+          or(
+            like(bugPatterns.pattern, `%${query}%`),
+            like(bugPatterns.category, `%${query}%`)
+          )
+        ).all();
+
+      return JSON.stringify({ tool: 'manage_bug_patterns', action: 'search', results });
+    },
+    {
+      name: 'manage_bug_patterns',
+      description: 'Record a new bug pattern or search for existing ones. Use this to avoid repeating historical mistakes.',
+      schema: z.object({
+        action: z.enum(['record', 'search']).default('search'),
+        query: z.string().optional().describe('Keyword to search for in patterns'),
+        pattern: z.string().optional().describe('Description of the bug pattern to record'),
+        solution: z.string().optional().describe('The best practice or fix for this pattern'),
+        category: z.string().optional().describe('Category (e.g., concurrency, react, database)'),
+      }),
+    }
+  );
+
+  const manageKnowledgeBase = tool(
+    async ({ action, name, description, targetPath, kbId }) => {
+      const db = getDb();
+
+      if (action === 'create') {
+        const record = createKnowledgeBase({ name: name!, description });
+        return JSON.stringify({ tool: 'manage_knowledge_base', action, status: 'created', id: record.id });
+      }
+
+      if (action === 'ingest') {
+        const access = await assertToolPathAccess('read_workspace', targetPath!);
+        const content = fs.readFileSync(access.resolvedPath, 'utf-8');
+        const docId = addDocumentToKB(kbId!, path.basename(targetPath!), targetPath!, content);
+        return JSON.stringify({ tool: 'manage_knowledge_base', action, status: 'ingested', docId });
+      }
+
+      const results = db.select().from(knowledgeBases).all();
+      return JSON.stringify({ tool: 'manage_knowledge_base', action: 'list', results });
+    },
+    {
+      name: 'manage_knowledge_base',
+      description: 'Manage the knowledge base. Use this to create containers or ingest files/documentation.',
+      schema: z.object({
+        action: z.enum(['create', 'list', 'ingest']).default('list'),
+        name: z.string().optional().describe('Name of the knowledge base'),
+        description: z.string().optional().describe('Brief description'),
+        kbId: z.string().optional().describe('Target KB ID for ingestion'),
+        targetPath: z.string().optional().describe('Local file path to ingest'),
+      }),
+    }
+  );
+
+  const queryKnowledgeBase = tool(
+    async ({ kbId, query, limit }) => {
+      const db = getDb();
+      const maxResults = limit || 5;
+
+      // Join chunks with documents to get context
+      const results = db.select({
+        content: documentChunks.content,
+        fileName: documents.fileName,
+      })
+      .from(documentChunks)
+      .innerJoin(documents, eq(documentChunks.docId, documents.id))
+      .where(
+        or(
+          eq(documents.kbId, kbId),
+          like(documentChunks.content, `%${query}%`)
+        )
+      )
+      .limit(maxResults)
+      .all();
+
+      return JSON.stringify({ tool: 'query_knowledge_base', query, results });
+    },
+    {
+      name: 'query_knowledge_base',
+      description: 'Search the knowledge base for relevant information. Use this to find documentation, architecture rules, or examples.',
+      schema: z.object({
+        kbId: z.string().describe('The knowledge base ID to search within'),
+        query: z.string().describe('Search query'),
+        limit: z.number().optional().default(5).describe('Max results to return'),
+      }),
+    }
+  );
+
+  return [
+    searchWorkspace,
+    readWorkspace,
+    editWorkspace,
+    verifyWorkspace,
+    manageRequirements,
+    auditCode,
+    manageBugPatterns,
+    manageKnowledgeBase,
+    queryKnowledgeBase,
+  ];
 }
 
 export function getBuiltinToolDefinitions(): ToolDefinition[] {
@@ -365,6 +546,41 @@ export function getBuiltinToolDefinitions(): ToolDefinition[] {
       name: 'verify_workspace',
       description: 'Run a workspace verification command such as build, lint, or test.',
       source: 'builtin:verify',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'manage_requirements',
+      description: 'Create or list User Stories and Acceptance Criteria (AC).',
+      source: 'builtin:requirements',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'audit_code',
+      description: 'Log a quality audit finding during review.',
+      source: 'builtin:audit',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'manage_bug_patterns',
+      description: 'Record or search historical bug patterns.',
+      source: 'builtin:bug_patterns',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'manage_knowledge_base',
+      description: 'Create or ingest knowledge base documents.',
+      source: 'builtin:kb_manage',
+      type: 'builtin',
+      status: 'loaded',
+    },
+    {
+      name: 'query_knowledge_base',
+      description: 'Query the knowledge base for documentation.',
+      source: 'builtin:kb_query',
       type: 'builtin',
       status: 'loaded',
     },

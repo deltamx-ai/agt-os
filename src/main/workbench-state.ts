@@ -2,12 +2,51 @@ import fs from 'fs';
 import path from 'path';
 import { desc, eq } from 'drizzle-orm';
 import { getDb } from './db';
-import { approvalRequests, pendingChanges, sessionWorkbenchStates, taskRuns, verifyResults } from '../shared/schema';
+import { approvalRequests, bugPatterns, documentChunks, documents, knowledgeBases, pendingChanges, qualityLogs, requirements, sessionWorkbenchStates, taskRuns, verifyResults } from '../shared/schema';
 
 export interface WorkbenchStep {
   id: string;
   label: string;
   status: 'pending' | 'in_progress' | 'completed' | 'error';
+}
+
+export interface KnowledgeBaseRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  providerId: string | null;
+  config: any;
+  createdAt: Date;
+}
+
+export interface RequirementRecord {
+  id: string;
+  sessionId: string | null;
+  title: string;
+  content: string;
+  acceptanceCriteria: any;
+  status: 'pending' | 'implemented' | 'verified';
+  createdAt: Date;
+}
+
+export interface QualityLogRecord {
+  id: string;
+  sessionId: string | null;
+  taskRunId: string | null;
+  fileCtx: string | null;
+  issueType: string;
+  description: string;
+  suggestion: string | null;
+  isFixed: boolean;
+  createdAt: Date;
+}
+
+export interface BugPatternRecord {
+  id: string;
+  pattern: string;
+  solution: string;
+  category: string | null;
+  createdAt: Date;
 }
 
 export interface WorkbenchSnapshot {
@@ -381,4 +420,99 @@ export function recordVerifyResult(input: Omit<VerifyResultRecord, 'id' | 'creat
 
   db.insert(verifyResults).values(record).run();
   return record;
+}
+
+export function recordRequirement(input: Omit<RequirementRecord, 'id' | 'createdAt' | 'status'>) {
+  const db = getDb();
+  const record: RequirementRecord = {
+    id: crypto.randomUUID(),
+    sessionId: input.sessionId,
+    title: input.title,
+    content: input.content,
+    acceptanceCriteria: input.acceptanceCriteria,
+    status: 'pending',
+    createdAt: new Date(),
+  };
+
+  db.insert(requirements).values(record).run();
+  return record;
+}
+
+export function recordQualityLog(input: Omit<QualityLogRecord, 'id' | 'createdAt' | 'isFixed'>) {
+  const db = getDb();
+  const record: QualityLogRecord = {
+    id: crypto.randomUUID(),
+    sessionId: input.sessionId,
+    taskRunId: input.taskRunId || null,
+    fileCtx: input.fileCtx,
+    issueType: input.issueType,
+    description: input.description,
+    suggestion: input.suggestion,
+    isFixed: false,
+    createdAt: new Date(),
+  };
+
+  db.insert(qualityLogs).values(record).run();
+  return record;
+}
+
+export function recordBugPattern(input: Omit<BugPatternRecord, 'id' | 'createdAt'>) {
+  const db = getDb();
+  const record: BugPatternRecord = {
+    id: crypto.randomUUID(),
+    pattern: input.pattern,
+    solution: input.solution,
+    category: input.category,
+    createdAt: new Date(),
+  };
+
+  db.insert(bugPatterns).values(record).run();
+  return record;
+}
+
+export function createKnowledgeBase(input: {
+  name: string;
+  description?: string | null;
+  providerId?: string | null;
+  config?: any;
+}) {
+  const db = getDb();
+  const record: KnowledgeBaseRecord = {
+    id: crypto.randomUUID(),
+    name: input.name,
+    description: input.description || null,
+    providerId: input.providerId || null,
+    config: input.config || {},
+    createdAt: new Date(),
+  };
+
+  db.insert(knowledgeBases).values(record).run();
+  return record;
+}
+
+export function addDocumentToKB(kbId: string, fileName: string, filePath: string, content: string) {
+  const db = getDb();
+  const docId = crypto.randomUUID();
+
+  db.insert(documents).values({
+    id: docId,
+    kbId,
+    fileName,
+    filePath,
+    status: 'completed',
+    createdAt: new Date(),
+  }).run();
+
+  // Simple chunking for now: split by paragraphs
+  const chunks = content.split('\n\n').filter((c) => c.trim().length > 0);
+
+  for (const chunkContent of chunks) {
+    db.insert(documentChunks).values({
+      id: crypto.randomUUID(),
+      docId,
+      content: chunkContent.trim(),
+    }).run();
+  }
+
+  return docId;
 }

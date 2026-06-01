@@ -3,7 +3,7 @@ import { ChatAnthropic } from '@langchain/anthropic';
 import { ChatOpenAI } from '@langchain/openai';
 import { StateGraph, MessagesAnnotation } from '@langchain/langgraph';
 import { ToolNode, toolsCondition } from '@langchain/langgraph/prebuilt';
-import { HumanMessage, AIMessage } from '@langchain/core/messages';
+import { HumanMessage, AIMessage, SystemMessage } from '@langchain/core/messages';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { StructuredTool } from '@langchain/core/tools';
 import { eq } from 'drizzle-orm';
@@ -136,9 +136,19 @@ export async function runAgent(
 
     const graph = graphBuilder.compile();
 
+    const qualitySystemPrompt = new SystemMessage(`You are a Senior Software Engineer and QA Expert at Agt-OS. Your goal is to deliver high-quality, bug-free code.
+FOLLOW THIS QUALITY WORKFLOW:
+1. UNDERSTAND: Before coding, use 'manage_requirements' to list and understand the User Stories and Acceptance Criteria (AC).
+2. PREVENT: Search historical bug patterns with 'manage_bug_patterns' to avoid re-introducing old errors.
+3. IMPLEMENT & VERIFY: Use 'edit_workspace' followed by 'verify_workspace' (lint/test).
+4. AUDIT: Before declaring completion, you MUST use 'audit_code' to record a self-review of your changes, looking for logic gaps, security risks, and edge cases.
+
+If 'verify_workspace' fails, you MUST fix the errors and re-verify.
+If you find a new general bug pattern, record it using 'manage_bug_patterns' (action='record').`);
+
     // Load conversation history + append new user message
     const history = loadHistory(sessionId);
-    const input = { messages: [...history, new HumanMessage(userMessage)] };
+    const input = { messages: [qualitySystemPrompt, ...history, new HumanMessage(userMessage)] };
 
     // Save user message to DB
     const db = getDb();
@@ -155,7 +165,7 @@ export async function runAgent(
 
     const stream = await graph.streamEvents(input, {
       version: 'v2',
-      recursionLimit: 10,
+      recursionLimit: 20,
       signal: currentController.signal,
     });
 

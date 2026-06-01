@@ -119,3 +119,64 @@ export const verifyResults = sqliteTable("verify_results", {
   stderr: text("stderr").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
 });
+
+// --- Knowledge Base Tables ---
+
+export const knowledgeBases = sqliteTable("knowledge_bases", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  providerId: text("provider_id").references(() => providers.id),
+  config: text("config", { mode: "json" }), // Embedding config, chunking strategy
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
+
+export const documents = sqliteTable("documents", {
+  id: text("id").primaryKey(),
+  kbId: text("kb_id").notNull().references(() => knowledgeBases.id),
+  fileName: text("file_name").notNull(),
+  filePath: text("file_path"),
+  fileType: text("file_type"),
+  status: text("status").notNull().default("pending"), // pending, processing, completed, error
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
+
+export const documentChunks = sqliteTable("document_chunks", {
+  id: text("id").primaryKey(),
+  docId: text("doc_id").notNull().references(() => documents.id),
+  content: text("content").notNull(),
+  metadata: text("metadata", { mode: "json" }), // page number, etc.
+  embedding: text("embedding"), // Store as stringified JSON if sqlite-vec is not used directly
+});
+
+// --- Quality & Requirements Tables ---
+
+export const requirements = sqliteTable("requirements", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").references(() => sessions.id),
+  title: text("title").notNull(),
+  content: text("content").notNull(), // Original User Story
+  acceptanceCriteria: text("acceptance_criteria", { mode: "json" }), // Extracted ACs
+  status: text("status").notNull().default("pending"), // pending, implemented, verified
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
+
+export const qualityLogs = sqliteTable("quality_logs", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").references(() => sessions.id),
+  taskRunId: text("task_run_id"),
+  fileCtx: text("file_ctx"), // File path or context
+  issueType: text("issue_type").notNull(), // logic_gap, security, edge_case, convention
+  description: text("description").notNull(),
+  suggestion: text("suggestion"),
+  isFixed: integer("is_fixed", { mode: "boolean" }).default(false),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
+
+export const bugPatterns = sqliteTable("bug_patterns", {
+  id: text("id").primaryKey(),
+  pattern: text("pattern").notNull(), // Description of the bug pattern
+  solution: text("solution").notNull(), // How to fix or avoid it
+  category: text("category"), // concurrency, ui, db, security
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+});
